@@ -37,16 +37,32 @@ $waTel = (Read-Host 'Tu número de WhatsApp, ej. +56912345678 (Enter = omitir)')
 $waKey = ''
 if ($waTel) { $waKey = (Leer-Secreto 'Apikey que te envió CallMeBot').Trim() }
 
-if (-not ($smtpUser -or $destinos -or $waTel)) { Write-Host 'No hay cambios.'; exit 0 }
+Write-Host ''
+Write-Host '=== WhatsApp con Meta (API de WhatsApp Cloud, opcional) ===' -ForegroundColor Cyan
+$metaId = (Read-Host 'Identificador del número de teléfono / Phone number ID (Enter = omitir)').Trim() -replace '\D', ''
+$metaToken = ''; $plCliente = ''; $plEquipo = ''; $telEquipo = ''
+if ($metaId) {
+    $metaToken = (Leer-Secreto 'Token de acceso de Meta').Trim()
+    $plCliente = (Read-Host 'Plantilla para el cliente (Enter = confirmacion_reserva)').Trim()
+    if (-not $plCliente) { $plCliente = 'confirmacion_reserva' }
+    $plEquipo = (Read-Host 'Plantilla para el equipo (Enter = aviso_reserva_equipo)').Trim()
+    if (-not $plEquipo) { $plEquipo = 'aviso_reserva_equipo' }
+    $telEquipo = (Read-Host 'Número de WhatsApp del equipo que recibe el aviso, ej. +56912345678').Trim() -replace '\D', ''
+}
+if ($metaId -and -not $metaToken) { throw 'Falta el token de Meta.' }
+
+if (-not ($smtpUser -or $destinos -or $waTel -or $metaId)) { Write-Host 'No hay cambios.'; exit 0 }
 if ($smtpUser -and -not $smtpPass) { throw 'Falta la contraseña de aplicación.' }
 
 # Los valores viajan por la entrada estándar de SSH (no quedan en la línea de comandos).
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$datos = @($smtpUser, $smtpPass, $destinos, $waTel, $waKey) -join "`n"
+$datos = @($smtpUser, $smtpPass, $destinos, $waTel, $waKey, $metaId, $metaToken, $plCliente, $plEquipo, $telEquipo) -join "`n"
 $remoto = @'
 read -r SU; read -r SP; read -r ED; read -r WT; read -r WK
+read -r MI; read -r MT; read -r PC; read -r PE; read -r TE
 SU=${SU#$'\xef\xbb\xbf'}
 SU=${SU%$'\r'}; SP=${SP%$'\r'}; ED=${ED%$'\r'}; WT=${WT%$'\r'}; WK=${WK%$'\r'}
+MI=${MI%$'\r'}; MT=${MT%$'\r'}; PC=${PC%$'\r'}; PE=${PE%$'\r'}; TE=${TE%$'\r'}
 f=/opt/maykel/backend/.env
 cp -p "$f" "$f.bak_$(date +%Y%m%d_%H%M)"
 poner() { [ -z "$2" ] && return 0
@@ -54,6 +70,9 @@ poner() { [ -z "$2" ] && return 0
 poner SMTP_HOST "${SU:+smtp.gmail.com}"; poner SMTP_PORT "${SU:+587}"; poner SMTP_SSL "${SU:+false}"
 poner SMTP_USER "$SU"; poner SMTP_PASS "$SP"; poner EMAIL_DESTINO "$ED"
 poner CALLMEBOT_TELEFONO "$WT"; poner CALLMEBOT_APIKEY "$WK"
+poner WHATSAPP_PHONE_ID "$MI"; poner WHATSAPP_TOKEN "$MT"
+poner WHATSAPP_PLANTILLA_CLIENTE "$PC"; poner WHATSAPP_PLANTILLA_EQUIPO "$PE"
+poner WHATSAPP_DESTINO "$TE"; poner WHATSAPP_PLANTILLA_IDIOMA "${MI:+es}"
 chmod 600 "$f"
 systemctl restart maykel && sleep 3 && systemctl is-active maykel
 '@

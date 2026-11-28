@@ -1179,8 +1179,8 @@ class _AdminScreenState extends State<AdminScreen> {
             int n(String e) => _reservas.where((r) => r.estado == e).length;
             final pub = d.productosPublicados == 0 ? 1 : d.productosPublicados;
             final embudo = AdminPanel(
-              titulo: 'Embudo de reservas',
-              subtitulo: 'Cómo avanzan las solicitudes de los clientes',
+              titulo: 'Estado de reservas',
+              subtitulo: 'Reservas de clientes según su estado',
               icono: Icons.filter_alt_outlined,
               colores: AdminColores.azul,
               child: Column(children: [
@@ -1200,8 +1200,8 @@ class _AdminScreenState extends State<AdminScreen> {
               ]),
             );
             final salud = AdminPanel(
-              titulo: 'Salud del inventario',
-              subtitulo: 'Sobre ${d.productosPublicados} productos publicados',
+              titulo: 'Estado del stock',
+              subtitulo: 'Disponibilidad de ${d.productosPublicados} productos publicados',
               icono: Icons.health_and_safety_outlined,
               colores: AdminColores.verde,
               child: Column(children: [

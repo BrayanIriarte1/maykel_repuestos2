@@ -48,7 +48,7 @@ if ($Web) {
 if ($Nginx) {
     Ejecutar 'Subiendo la configuracion de Nginx' { Subir "$raiz\deploy\nginx_maykel.conf" '/root/nginx_maykel.conf' }
     Ejecutar 'Aplicando Nginx (con respaldo y vuelta atras si falla)' {
-        Remoto 'cp /etc/nginx/sites-available/maykel /etc/nginx/sites-available/maykel.anterior && cp /root/nginx_maykel.conf /etc/nginx/sites-available/maykel && if nginx -t; then systemctl reload nginx; else cp /etc/nginx/sites-available/maykel.anterior /etc/nginx/sites-available/maykel; echo "nginx -t fallo: se restauro la configuracion anterior"; exit 1; fi'
+        Remoto 'cp /etc/nginx/sites-available/maykel /etc/nginx/sites-available/maykel.anterior && cp /root/nginx_maykel.conf /etc/nginx/sites-available/maykel && if nginx -t 2>&1; then systemctl reload nginx; else cp /etc/nginx/sites-available/maykel.anterior /etc/nginx/sites-available/maykel; echo "nginx -t fallo: se restauro la configuracion anterior"; exit 1; fi'
     }
 }
 

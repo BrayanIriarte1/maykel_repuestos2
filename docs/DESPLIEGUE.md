@@ -116,6 +116,18 @@ systemctl restart maykel
 Variables: ver `backend/.env.example` (`SMTP_*`, `EMAIL_DESTINO`, `WHATSAPP_*`, `SISTEMA_EMAIL`, `SISTEMA_PASS`, `CORS_ORIGIN`, `TRUST_PROXY=1`). Para el correo en producción basta con definir `SMTP_USER`, `SMTP_PASS` (contraseña de aplicación de Google) y `EMAIL_DESTINO` en `/opt/maykel/backend/.env` y ejecutar `systemctl restart maykel`; se prueba desde el panel (Configuración → Notificaciones). Para generar la contraseña de aplicación (solo el equipo de desarrollo; el panel ya no muestra esta guía al cliente): en la cuenta de Gmail que envía, activar la verificación en 2 pasos, abrir myaccount.google.com/apppasswords, crear una con el nombre «Maykel Repuestos» y copiar las 16 letras en `SMTP_PASS` (sin espacios). La sincronización también puede lanzarse a mano desde el panel («Sincronizar ahora», `POST /api/admin/sync/ejecutar`).
 Si cambia la clave del sistema del cliente, solo actualiza `SISTEMA_PASS`.
 
+### WhatsApp al cliente (API de WhatsApp Cloud de Meta)
+Al reservar, el cliente recibe un WhatsApp en el teléfono que escribió en el formulario (además del correo con su PDF). Meta exige una **plantilla aprobada** para que el negocio escriba primero.
+1. En developers.facebook.com: *Crear app* → tipo *Empresa* → agregar el producto **WhatsApp**. En *Configuración de la API* aparecen el **número de prueba**, su **Phone number ID** y un **token temporal** (24 h).
+2. Con el número de prueba, en *Para* se agregan hasta 5 números que podrán recibir mensajes (cada uno confirma con un código).
+3. En *WhatsApp Manager → Plantillas* crear `confirmacion_reserva` (categoría **Utilidad**, idioma **Español**) con el cuerpo: `Hola {{1}}, recibimos tu reserva {{2}} en Maykel Repuestos 2: {{3}}. Te avisaremos cuando esté lista para retirar en Vargas #2275, Calama.`
+4. En `/opt/maykel/backend/.env`: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_PLANTILLA_CLIENTE=confirmacion_reserva` y `WHATSAPP_PLANTILLA_IDIOMA=es`; luego `systemctl restart maykel`.
+5. Probar en el panel (Configuración → Notificaciones → WhatsApp): escribir el número de destino y «Enviar WhatsApp de prueba». Mientras la plantilla no esté configurada, la prueba usa `hello_world`, que Meta crea en toda cuenta.
+Para producción estable: token permanente (Usuario del sistema en Configuración del negocio) y número propio del negocio verificado.
+
+### Rendimiento (Nginx)
+`deploy/nginx_maykel.conf` activa HTTP/2, sirve la web directamente desde Nginx con archivos precomprimidos (`gzip_static`) y guarda en caché del navegador imágenes y fuentes. Se aplica con `.\desplegar.ps1 -Nginx` (valida con `nginx -t` y restaura la configuración anterior si falla).
+
 ### Respaldos
 - Automático: todos los días 3:00 en `/opt/respaldos/maykel_AAAA-MM-DD.dump`.
 - Descargar uno a tu PC: `scp -i $k "${h}:/opt/respaldos/*.dump" .`

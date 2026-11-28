@@ -19,10 +19,16 @@ class Notificador {
   final Map<String, String> env;
   Notificador(this.env);
 
+  /// Basta el token y el número emisor: el aviso al cliente usa el teléfono
+  /// de la reserva y el aviso al equipo es opcional (WHATSAPP_DESTINO).
   bool get whatsappConfigurado =>
-      (env['WHATSAPP_TOKEN'] ?? '').isNotEmpty &&
-      (env['WHATSAPP_PHONE_ID'] ?? '').isNotEmpty &&
-      (env['WHATSAPP_DESTINO'] ?? '').isNotEmpty;
+      (env['WHATSAPP_TOKEN'] ?? '').isNotEmpty && (env['WHATSAPP_PHONE_ID'] ?? '').isNotEmpty;
+
+  String get _idioma => (env['WHATSAPP_PLANTILLA_IDIOMA'] ?? '').trim().isEmpty
+      ? 'es'
+      : env['WHATSAPP_PLANTILLA_IDIOMA']!.trim();
+  String get _plantillaCliente => (env['WHATSAPP_PLANTILLA_CLIENTE'] ?? '').trim();
+  String get _plantillaEquipo => (env['WHATSAPP_PLANTILLA_EQUIPO'] ?? '').trim();
 
   bool get smtpConfigurado =>
       (env['SMTP_HOST'] ?? '').isNotEmpty &&
@@ -46,27 +52,73 @@ class Notificador {
     return b.toString();
   }
 
-  Future<bool> _enviarWhatsapp(String texto) async {
-    if (!whatsappConfigurado) return false;
-    final version = env['WHATSAPP_API_VERSION'] ?? 'v20.0';
+  /// Número en formato internacional sin «+» (el que exige Meta).
+  /// Acepta los formatos chilenos habituales: «9 1234 5678», «+56 9…», «56 9…».
+  static String normalizarTelefono(String numero) {
+    final d = numero.replaceAll(RegExp(r'\D'), '');
+    if (d.length == 9 && d.startsWith('9')) return '56$d';
+    if (d.length == 8) return '569$d';
+    return d;
+  }
+
+  /// Meta no acepta saltos de línea, tabulaciones ni más de 4 espacios seguidos
+  /// en los parámetros de una plantilla.
+  static String _param(String s, {int max = 300}) {
+    final limpio = s.replaceAll(RegExp(r'[\r\n\t]+'), ' · ').replaceAll(RegExp(r' {2,}'), ' ').trim();
+    return limpio.length > max ? '${limpio.substring(0, max - 1)}…' : (limpio.isEmpty ? '-' : limpio);
+  }
+
+  /// Envía por la API de WhatsApp Cloud. Con [plantilla] usa un mensaje de
+  /// plantilla aprobado (obligatorio para escribir primero a una persona);
+  /// sin ella envía texto libre, que Meta solo entrega si esa persona le
+  /// escribió al negocio en las últimas 24 horas.
+  /// Lanza [StateError] con el motivo que informa Meta si el envío falla.
+  Future<void> _enviarWhatsapp(String destino,
+      {String? texto, String? plantilla, String? idioma, List<String> parametros = const []}) async {
+    final version = (env['WHATSAPP_API_VERSION'] ?? '').trim().isEmpty ? 'v23.0' : env['WHATSAPP_API_VERSION']!.trim();
+    final cuerpo = <String, dynamic>{
+      'messaging_product': 'whatsapp',
+      'to': normalizarTelefono(destino),
+      if (plantilla != null && plantilla.isNotEmpty) ...{
+        'type': 'template',
+        'template': {
+          'name': plantilla,
+          'language': {'code': idioma ?? _idioma},
+          if (parametros.isNotEmpty)
+            'components': [
+              {
+                'type': 'body',
+                'parameters': [for (final p in parametros) {'type': 'text', 'text': _param(p)}],
+              }
+            ],
+        },
+      } else ...{
+        'type': 'text',
+        'text': {'body': texto ?? ''},
+      },
+    };
     final resp = await http
         .post(
-          Uri.parse(
-              'https://graph.facebook.com/$version/${env['WHATSAPP_PHONE_ID']}/messages'),
+          Uri.parse('https://graph.facebook.com/$version/${env['WHATSAPP_PHONE_ID']}/messages'),
           headers: {
             'Authorization': 'Bearer ${env['WHATSAPP_TOKEN']}',
             'Content-Type': 'application/json',
           },
-          body: jsonEncode({
-            'messaging_product': 'whatsapp',
-            'to': env['WHATSAPP_DESTINO'],
-            'type': 'text',
-            'text': {'body': texto},
-          }),
+          body: jsonEncode(cuerpo),
         )
-        .timeout(const Duration(seconds: 4));
-    return resp.statusCode >= 200 && resp.statusCode < 300;
+        .timeout(const Duration(seconds: 8));
+    if (resp.statusCode >= 200 && resp.statusCode < 300) return;
+    var motivo = 'HTTP ${resp.statusCode}';
+    try {
+      final err = (jsonDecode(resp.body) as Map)['error'] as Map;
+      final detalle = (err['error_data'] as Map?)?['details'];
+      motivo = '${err['message']}${detalle != null ? ' ($detalle)' : ''} [código ${err['code']}]';
+    } catch (_) {}
+    throw StateError('WhatsApp: $motivo');
   }
+
+  /// Resumen de los repuestos en una línea (para el parámetro de la plantilla).
+  static String _repuestosEnLinea(List<String> lineas) => lineas.join('; ');
 
   Future<bool> _enviarEmail(String asunto, String texto,
       {List<int>? pdf, String? nombrePdf, List<String>? para}) async {
@@ -102,7 +154,7 @@ class Notificador {
         if ((env[k] ?? '').isEmpty) k
     ];
     final faltaWa = [
-      for (final k in ['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_DESTINO'])
+      for (final k in ['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID'])
         if ((env[k] ?? '').isEmpty) k
     ];
     return {
@@ -120,14 +172,16 @@ class Notificador {
       },
       'whatsapp': {
         'configurado': whatsappConfigurado,
-        'destino': enmascarar(env['WHATSAPP_DESTINO'] ?? ''),
+        'destino': (env['WHATSAPP_DESTINO'] ?? '').isEmpty ? '' : enmascarar(env['WHATSAPP_DESTINO']!),
+        'plantillaCliente': _plantillaCliente,
+        'plantillaEquipo': _plantillaEquipo,
         'faltantes': faltaWa,
       },
     };
   }
 
   /// Envía un mensaje de prueba por el canal indicado y devuelve el resultado o el motivo del fallo.
-  Future<Map<String, dynamic>> probar(String canal, {String? destinoCorreo}) async {
+  Future<Map<String, dynamic>> probar(String canal, {String? destinoCorreo, String? destinoWhatsapp}) async {
     final inicio = DateTime.now();
     try {
       bool ok;
@@ -135,7 +189,20 @@ class Notificador {
         if (!whatsappConfigurado) {
           return {'ok': false, 'error': 'Faltan variables: ${(estado()['whatsapp'] as Map)['faltantes']}'};
         }
-        ok = await _enviarWhatsapp('Prueba de Maykel Repuestos 2: las notificaciones por WhatsApp funcionan.');
+        final destino = (destinoWhatsapp ?? '').trim().isNotEmpty ? destinoWhatsapp!.trim() : (env['WHATSAPP_DESTINO'] ?? '');
+        if (normalizarTelefono(destino).length < 10) {
+          return {'ok': false, 'error': 'Indica el número de WhatsApp de destino (por ejemplo, +56 9 1234 5678).'};
+        }
+        // La prueba usa la misma plantilla que recibe el cliente, con datos de ejemplo;
+        // sin plantilla configurada, «hello_world», que Meta crea en toda cuenta nueva.
+        if (_plantillaCliente.isNotEmpty) {
+          await _enviarWhatsapp(destino,
+              plantilla: _plantillaCliente,
+              parametros: ['Cliente de prueba', 'RES-0000', 'Filtro de aceite (1 u.)']);
+        } else {
+          await _enviarWhatsapp(destino, plantilla: 'hello_world', idioma: 'en_US');
+        }
+        ok = true;
       } else {
         if (!smtpConfigurado) {
           return {'ok': false, 'error': 'Faltan variables: ${(estado()['correo'] as Map)['faltantes']}'};
@@ -169,10 +236,38 @@ class Notificador {
     final texto = _resumen(reserva, lineas);
     var okWa = false;
     var okMail = false;
-    try {
-      okWa = await _enviarWhatsapp(texto);
-    } catch (e) {
-      print('⚠️ WhatsApp falló (${reserva['folio']}): $e');
+    if (whatsappConfigurado) {
+      // 1) Confirmación al cliente, al teléfono que dejó en la reserva.
+      final telefonoCliente = '${reserva['telefono'] ?? ''}';
+      if (_plantillaCliente.isNotEmpty && normalizarTelefono(telefonoCliente).length >= 10) {
+        try {
+          await _enviarWhatsapp(telefonoCliente,
+              plantilla: _plantillaCliente,
+              parametros: ['${reserva['nombre']}', '${reserva['folio']}', _repuestosEnLinea(lineas)]);
+          okWa = true;
+        } catch (e) {
+          print('⚠️ WhatsApp al cliente falló (${reserva['folio']}): $e');
+        }
+      }
+      // 2) Aviso al equipo (opcional): con plantilla si existe; si no, texto libre.
+      final destinoEquipo = env['WHATSAPP_DESTINO'] ?? '';
+      if (destinoEquipo.isNotEmpty) {
+        try {
+          if (_plantillaEquipo.isNotEmpty) {
+            await _enviarWhatsapp(destinoEquipo, plantilla: _plantillaEquipo, parametros: [
+              '${reserva['folio']}',
+              '${reserva['nombre']}',
+              '${reserva['telefono']}',
+              _repuestosEnLinea(lineas),
+            ]);
+          } else {
+            await _enviarWhatsapp(destinoEquipo, texto: texto);
+          }
+          okWa = true;
+        } catch (e) {
+          print('⚠️ WhatsApp al equipo falló (${reserva['folio']}): $e');
+        }
+      }
     }
     try {
       final pdf = pdfListo ?? await generarPdfReserva(reserva, lineas);
@@ -186,7 +281,7 @@ class Notificador {
               'Recibimos tu reserva ${reserva['folio']} - Maykel Repuestos 2',
               'Hola ${reserva['nombre']},\n\n'
               'Recibimos tu reserva ${reserva['folio']}. Adjuntamos tu comprobante en PDF.\n'
-              'Un ejecutivo confirmará la disponibilidad por WhatsApp o correo y te avisará cuando '
+              'Un ejecutivo confirmará la disponibilidad y te avisará por WhatsApp o correo cuando '
               'puedas retirar en Vargas #2275, Calama.\n\n'
               'Repuestos:\n${lineas.map((l) => '- $l').join('\n')}\n\n'
               'Este comprobante no constituye una venta ni un cobro.\n'

@@ -61,6 +61,7 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
   bool _cargandoEstado = true;
 
   final _destinoCtrl = TextEditingController();
+  final _destinoWaCtrl = TextEditingController();
   bool _probandoCorreo = false;
   bool _probandoWa = false;
   Map<String, dynamic>? _resCorreo;
@@ -87,6 +88,7 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
   void dispose() {
     _timer?.cancel();
     _destinoCtrl.dispose();
+    _destinoWaCtrl.dispose();
     super.dispose();
   }
 
@@ -165,7 +167,11 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
 
   Future<void> _probar(String canal) async {
     final esCorreo = canal == 'correo';
-    final destino = _destinoCtrl.text.trim();
+    final destino = (esCorreo ? _destinoCtrl : _destinoWaCtrl).text.trim();
+    if (!esCorreo && destino.replaceAll(RegExp(r'\D'), '').length < 8) {
+      setState(() => _resWa = {'ok': false, 'error': 'Escribe el número de WhatsApp que recibirá la prueba.'});
+      return;
+    }
     if (esCorreo && destino.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(destino)) {
       setState(() => _resCorreo = {'ok': false, 'error': 'El correo de destino no es válido.'});
       return;
@@ -181,7 +187,7 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
     });
     Map<String, dynamic> res;
     try {
-      res = await ApiService.instance.probarNotificacion(canal, destino: esCorreo ? destino : null);
+      res = await ApiService.instance.probarNotificacion(canal, destino: destino);
     } catch (e) {
       res = {'ok': false, 'error': '$e'};
     }
@@ -261,7 +267,7 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
     return _TarjetaCanal(
       logo: const InsigniaIcono(icono: Icons.mail_outline, tam: 46, colores: AdminColores.azul),
       titulo: 'Correo electrónico',
-      subtitulo: 'Avisa al equipo cuando entra una reserva',
+      subtitulo: 'Aviso al equipo y comprobante al cliente en cada reserva',
       cargando: _cargandoEstado && c == null,
       configurado: c == null ? null : c['configurado'] == true,
       faltantes: _lista(c?['faltantes']),
@@ -311,18 +317,27 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
     return _TarjetaCanal(
       logo: const SizedBox(width: 46, height: 46, child: Center(child: LogoWhatsapp(size: 42))),
       titulo: 'WhatsApp',
-      subtitulo: 'Aviso inmediato al teléfono del negocio',
+      subtitulo: 'Confirmación al cliente en cada reserva',
       cargando: _cargandoEstado && w == null,
       configurado: w == null ? null : w['configurado'] == true,
       faltantes: _lista(w?['faltantes']),
       datos: [
-        if (w != null) ('Número de destino', _txt(w['destino']).isEmpty ? '—' : _txt(w['destino'])),
+        if (w != null) ...[
+          ('Mensaje al cliente', _txt(w['plantillaCliente']).isEmpty ? 'Sin plantilla' : _txt(w['plantillaCliente'])),
+          ('Aviso al equipo', _txt(w['destino']).isEmpty ? 'No activado' : _txt(w['destino'])),
+        ],
       ],
       pruebas: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const CfgAviso(
-          texto: 'La prueba envía un mensaje corto al número de destino configurado.',
-          color: AppColors.steel,
-          icono: Icons.info_outline,
+        TextField(
+          controller: _destinoWaCtrl,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Número de WhatsApp de destino',
+            hintText: '+56 9 1234 5678',
+            helperText: 'Recibe el mismo mensaje que llega al cliente al reservar, con datos de ejemplo.',
+            helperMaxLines: 2,
+            prefixIcon: Icon(Icons.phone_iphone, size: 20),
+          ),
         ),
         const SizedBox(height: 12),
         ElevatedButton.icon(

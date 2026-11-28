@@ -1854,9 +1854,10 @@ void main(List<String> args) async {
 
   router.post('/api/admin/notificaciones/probar', (Request req) async {
     final b = await _leerJsonBody(req);
-    final canal = b?['canal']?.toString() == 'whatsapp' ? 'whatsapp' : 'correo';
-    final r = await Notificador(db.env)
-        .probar(canal == 'whatsapp' ? 'whatsapp' : 'email', destinoCorreo: b?['destino']?.toString());
+    final esWhatsapp = b?['canal']?.toString() == 'whatsapp';
+    final destino = b?['destino']?.toString();
+    final r = await Notificador(db.env).probar(esWhatsapp ? 'whatsapp' : 'email',
+        destinoCorreo: esWhatsapp ? null : destino, destinoWhatsapp: esWhatsapp ? destino : null);
     return _jsonResponse(r);
   });
 

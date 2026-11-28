@@ -165,10 +165,13 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
     }
   }
 
+  /// WhatsApp por CallMeBot: solo llega al número registrado del equipo.
+  bool get _waSoloEquipo => (_estado?['whatsapp'] as Map?)?['modo'] == 'callmebot';
+
   Future<void> _probar(String canal) async {
     final esCorreo = canal == 'correo';
     final destino = (esCorreo ? _destinoCtrl : _destinoWaCtrl).text.trim();
-    if (!esCorreo && destino.replaceAll(RegExp(r'\D'), '').length < 8) {
+    if (!esCorreo && !_waSoloEquipo && destino.replaceAll(RegExp(r'\D'), '').length < 8) {
       setState(() => _resWa = {'ok': false, 'error': 'Escribe el número de WhatsApp que recibirá la prueba.'});
       return;
     }
@@ -322,13 +325,22 @@ class _NotificacionesSyncPanelState extends State<NotificacionesSyncPanel> {
       configurado: w == null ? null : w['configurado'] == true,
       faltantes: _lista(w?['faltantes']),
       datos: [
-        if (w != null) ...[
+        if (w != null && w['modo'] == 'callmebot')
+          ('Aviso de reservas a', _txt(w['destino']))
+        else if (w != null) ...[
           ('Mensaje al cliente', _txt(w['plantillaCliente']).isEmpty ? 'Sin plantilla' : _txt(w['plantillaCliente'])),
           ('Aviso al equipo', _txt(w['destino']).isEmpty ? 'No activado' : _txt(w['destino'])),
         ],
       ],
       pruebas: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
+        if (w?['modo'] == 'callmebot')
+          const CfgAviso(
+            texto: 'La prueba y los avisos de reserva llegan al número de WhatsApp registrado del equipo.',
+            color: AppColors.steel,
+            icono: Icons.info_outline,
+          )
+        else
+          TextField(
           controller: _destinoWaCtrl,
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(

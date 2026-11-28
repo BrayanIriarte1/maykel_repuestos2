@@ -24,6 +24,27 @@ class Notificador {
   bool get whatsappConfigurado =>
       (env['WHATSAPP_TOKEN'] ?? '').isNotEmpty && (env['WHATSAPP_PHONE_ID'] ?? '').isNotEmpty;
 
+  /// CallMeBot: servicio gratuito que envía WhatsApp a UN número propio, que
+  /// lo autorizó una vez enviando un mensaje al bot. Sirve para avisar al
+  /// equipo sin cuenta de Meta; no puede escribir a los clientes.
+  bool get callmebotConfigurado =>
+      (env['CALLMEBOT_TELEFONO'] ?? '').isNotEmpty && (env['CALLMEBOT_APIKEY'] ?? '').isNotEmpty;
+
+  Future<void> _enviarCallmebot(String texto) async {
+    final uri = Uri.https('api.callmebot.com', '/whatsapp.php', {
+      'phone': '+${normalizarTelefono(env['CALLMEBOT_TELEFONO']!)}',
+      'text': texto.length > 1500 ? '${texto.substring(0, 1499)}…' : texto,
+      'apikey': env['CALLMEBOT_APIKEY']!.trim(),
+    });
+    final resp = await http.get(uri).timeout(const Duration(seconds: 15));
+    final cuerpo = resp.body.toLowerCase();
+    // CallMeBot responde 200 incluso con algunos errores: se revisa el texto.
+    if (resp.statusCode != 200 || cuerpo.contains('error') || cuerpo.contains('apikey is invalid')) {
+      final limpio = resp.body.replaceAll(RegExp(r'<[^>]+>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      throw StateError('CallMeBot: ${limpio.length > 160 ? limpio.substring(0, 160) : limpio}');
+    }
+  }
+
   String get _idioma => (env['WHATSAPP_PLANTILLA_IDIOMA'] ?? '').trim().isEmpty
       ? 'es'
       : env['WHATSAPP_PLANTILLA_IDIOMA']!.trim();
@@ -171,8 +192,12 @@ class Notificador {
         'faltantes': faltaSmtp,
       },
       'whatsapp': {
-        'configurado': whatsappConfigurado,
-        'destino': (env['WHATSAPP_DESTINO'] ?? '').isEmpty ? '' : enmascarar(env['WHATSAPP_DESTINO']!),
+        'configurado': whatsappConfigurado || callmebotConfigurado,
+        // «meta»: API oficial (puede escribir al cliente); «callmebot»: solo al número del equipo.
+        'modo': whatsappConfigurado ? 'meta' : (callmebotConfigurado ? 'callmebot' : ''),
+        'destino': callmebotConfigurado && !whatsappConfigurado
+            ? enmascarar(normalizarTelefono(env['CALLMEBOT_TELEFONO']!))
+            : ((env['WHATSAPP_DESTINO'] ?? '').isEmpty ? '' : enmascarar(env['WHATSAPP_DESTINO']!)),
         'plantillaCliente': _plantillaCliente,
         'plantillaEquipo': _plantillaEquipo,
         'faltantes': faltaWa,
@@ -185,7 +210,10 @@ class Notificador {
     final inicio = DateTime.now();
     try {
       bool ok;
-      if (canal == 'whatsapp') {
+      if (canal == 'whatsapp' && !whatsappConfigurado && callmebotConfigurado) {
+        await _enviarCallmebot('Prueba de Maykel Repuestos 2: las notificaciones de reservas por WhatsApp funcionan.');
+        ok = true;
+      } else if (canal == 'whatsapp') {
         if (!whatsappConfigurado) {
           return {'ok': false, 'error': 'Faltan variables: ${(estado()['whatsapp'] as Map)['faltantes']}'};
         }
@@ -267,6 +295,15 @@ class Notificador {
         } catch (e) {
           print('⚠️ WhatsApp al equipo falló (${reserva['folio']}): $e');
         }
+      }
+    }
+    // 3) Aviso al número del equipo por CallMeBot (sin cuenta de Meta).
+    if (callmebotConfigurado) {
+      try {
+        await _enviarCallmebot(texto);
+        okWa = true;
+      } catch (e) {
+        print('⚠️ CallMeBot falló (${reserva['folio']}): $e');
       }
     }
     try {

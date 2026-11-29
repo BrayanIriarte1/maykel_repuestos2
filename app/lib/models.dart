@@ -808,14 +808,30 @@ class ContenidoSitio {
               'con el negocio antes de la compra.',
         ),
         SeccionLegal(
-          titulo: '8. Modificaciones',
+          titulo: '8. Cookies y almacenamiento en el navegador',
+          texto: 'Este sitio no utiliza cookies propias ni herramientas de seguimiento, '
+              'analítica o publicidad. Solo se guarda en tu navegador lo estrictamente '
+              'necesario para su funcionamiento:',
+          items: [
+            'Sesión del personal: al iniciar sesión en el panel de administración, el '
+                'navegador guarda temporalmente la sesión (sessionStorage), que se elimina '
+                'al cerrar la pestaña o al cerrar sesión.',
+            'Lista «Mi reserva»: los repuestos que agregas se mantienen solo mientras el '
+                'sitio está abierto y no se envían hasta que confirmas la reserva.',
+            'Mapa de ubicación: el mapa de Google se carga solo si tocas «Ver mapa»; desde '
+                'ese momento Google puede usar sus propias cookies según su política de '
+                'privacidad (policies.google.com/privacy).',
+          ],
+        ),
+        SeccionLegal(
+          titulo: '9. Modificaciones',
           texto: 'Este aviso legal puede actualizarse en cualquier momento para '
               'reflejar cambios en el funcionamiento del sitio o en la normativa '
               'aplicable. La versión vigente es siempre la publicada en esta '
               'página.',
         ),
         SeccionLegal(
-          titulo: '9. Contacto',
+          titulo: '10. Contacto',
           texto: 'Para cualquier consulta sobre este aviso legal, tus datos o el '
               'funcionamiento del sitio, puedes escribir a maykelrepuestos2@gmail.com '
               'o por WhatsApp al +56 9 8955 2407.',

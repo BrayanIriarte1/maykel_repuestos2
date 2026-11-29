@@ -65,6 +65,14 @@ class _MapaUbicacionState extends State<MapaUbicacion> {
                       Text('Ver mapa', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                     ]),
                   ),
+                  const SizedBox(height: 10),
+                  // El mapa es de Google: se informa antes de cargarlo (aviso legal, sección de cookies).
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text('Al abrir el mapa, Google puede usar sus propias cookies.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11.5, color: Color(0xFF5F646D))),
+                  ),
                 ]),
               ),
             ]),

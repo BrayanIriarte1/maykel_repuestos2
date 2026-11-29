@@ -157,6 +157,7 @@ No ejecutes además la tarea programada de Windows (`instalar_sync.ps1`): sobrar
 - Acceso al servidor solo por llave SSH. No compartas por chat contraseñas, `.env` ni la llave privada `maykel_vps`.
 - Las claves de `admin`, `daniel` y `vendedor` se cambian en **Admin → Usuarios**.
 - `/api/docs` (Swagger) está **apagado en producción**: solo se activa con `API_DOCS=1` en el `.env`, y se usa en el PC de desarrollo. Sin esa variable responde 404. Los endpoints `/api/admin/*` además exigen sesión.
+- **Recuperar contraseña**: el login tiene «¿Olvidaste tu contraseña?». Envía al correo del usuario un enlace de un solo uso que vence en 30 minutos (`/#/restablecer?t=...`); en la base solo se guarda su SHA-256 (tabla `recuperaciones_clave`). La respuesta es la misma exista o no la cuenta, hay límite de solicitudes por IP y por usuario, y todo queda en `logs_auditoria`. El enlace se arma con `SITIO_URL` (o `CORS_ORIGIN`, o `https://maykel-repuestos2.cl`), nunca con la cabecera Host. Requiere SMTP configurado.
 - El repositorio es público: jamás subas `.env`, claves ni respaldos.
 
 ---

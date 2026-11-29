@@ -167,6 +167,27 @@ class Notificador {
     return true;
   }
 
+  /// Correo con el enlace para crear una nueva contraseña del panel.
+  Future<bool> enviarRecuperacionClave(
+      String correo, String nombre, String usuario, String enlace) {
+    final texto = '''
+Hola $nombre:
+
+Recibimos una solicitud para restablecer la contraseña del panel de Maykel Repuestos 2 (usuario: $usuario).
+
+Para crear una nueva contraseña abre este enlace:
+$enlace
+
+El enlace sirve una sola vez y vence en 30 minutos.
+
+Si no fuiste tú, ignora este correo: tu contraseña actual sigue funcionando.
+
+Maykel Repuestos 2
+''';
+    return _enviarEmail('Restablecer tu contraseña del panel', texto,
+        para: [correo]);
+  }
+
   /// Qué canales están listos y qué variables faltan (sin revelar secretos).
   Map<String, dynamic> estado() {
     String enmascarar(String v) => v.length <= 4 ? '••••' : '${v.substring(0, 2)}••••${v.substring(v.length - 2)}';

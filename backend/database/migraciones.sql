@@ -86,3 +86,16 @@ CREATE INDEX IF NOT EXISTS idx_reservas_retenidas ON reservas (id) WHERE stock_d
 -- Ventas generadas al entregar una reserva (se anulan si la reserva deja de estar entregada).
 ALTER TABLE ventas ADD COLUMN IF NOT EXISTS reserva_id INT REFERENCES reservas(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ventas_reserva ON ventas (reserva_id) WHERE reserva_id IS NOT NULL;
+
+-- Recuperación de contraseña: enlaces de un solo uso enviados por correo.
+-- Solo se guarda el SHA-256 del enlace, nunca el enlace en sí.
+CREATE TABLE IF NOT EXISTS recuperaciones_clave (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash CHAR(64) UNIQUE NOT NULL,
+    expira_en TIMESTAMP NOT NULL,
+    usado_en TIMESTAMP,
+    ip_origen VARCHAR(64),
+    creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_recuperaciones_usuario ON recuperaciones_clave (usuario_id);

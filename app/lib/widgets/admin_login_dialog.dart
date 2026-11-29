@@ -5,15 +5,18 @@ import '../config.dart';
 
 /// Muestra el diálogo de acceso al panel admin. Devuelve `true` si el login
 /// fue exitoso, `false`/`null` en caso contrario.
-Future<bool?> mostrarLoginAdmin(BuildContext context) {
+Future<bool?> mostrarLoginAdmin(BuildContext context, {bool recuperar = false}) {
   return showDialog<bool>(
     context: context,
-    builder: (_) => const _AdminLoginDialog(),
+    builder: (_) => _AdminLoginDialog(recuperar: recuperar),
   );
 }
 
 class _AdminLoginDialog extends StatefulWidget {
-  const _AdminLoginDialog();
+  const _AdminLoginDialog({this.recuperar = false});
+
+  /// Abre directamente en "¿Olvidaste tu contraseña?".
+  final bool recuperar;
 
   @override
   State<_AdminLoginDialog> createState() => _AdminLoginDialogState();
@@ -27,11 +30,202 @@ class _AdminLoginDialogState extends State<_AdminLoginDialog> {
   bool _ocultar = true;
   String? _mensajeError;
 
+  // "¿Olvidaste tu contraseña?"
+  final _identCtrl = TextEditingController();
+  late bool _recuperando = widget.recuperar;
+  String? _mensajeEnviado;
+  final _identFoco = FocusNode();
+  final _usuarioFoco = FocusNode();
+
   @override
   void dispose() {
     _usuarioCtrl.dispose();
     _passwordCtrl.dispose();
+    _identCtrl.dispose();
+    _identFoco.dispose();
+    _usuarioFoco.dispose();
     super.dispose();
+  }
+
+  /// Deja el cursor en el primer campo tras cambiar de vista.
+  void _enfocar(FocusNode foco) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) foco.requestFocus();
+    });
+  }
+
+  void _irARecuperar() {
+    setState(() {
+      _recuperando = true;
+      _mensajeEnviado = null;
+      _error = false;
+      _mensajeError = null;
+      if (_identCtrl.text.isEmpty) _identCtrl.text = _usuarioCtrl.text.trim();
+    });
+    _enfocar(_identFoco);
+  }
+
+  void _volverAlLogin() {
+    setState(() {
+      _recuperando = false;
+      _error = false;
+      _mensajeError = null;
+    });
+    _enfocar(_usuarioFoco);
+  }
+
+  Future<void> _enviarRecuperacion() async {
+    final ident = _identCtrl.text.trim();
+    if (ident.isEmpty) {
+      setState(() {
+        _error = true;
+        _mensajeError = 'Escribe tu usuario o tu correo.';
+      });
+      return;
+    }
+    setState(() {
+      _verificando = true;
+      _error = false;
+    });
+    try {
+      final mensaje = await ApiService.instance.solicitarRecuperacion(ident);
+      if (!mounted) return;
+      setState(() {
+        _verificando = false;
+        _mensajeEnviado = mensaje;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verificando = false;
+        _error = true;
+        _mensajeError = e.mensaje;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _verificando = false;
+        _error = true;
+        _mensajeError = 'No hay conexión con el servidor. Inténtalo de nuevo.';
+      });
+    }
+  }
+
+  Widget _cajaError(String texto) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.bad.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(children: [
+        Icon(Icons.error_outline, size: 18, color: AppColors.bad),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(texto, style: TextStyle(color: AppColors.bad, fontSize: 12.5)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _encabezado(String titulo, String subtitulo) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                titulo,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w900, color: AppColors.char),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: 'Cerrar',
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+        Text(subtitulo, style: const TextStyle(color: AppColors.steel, fontSize: 13)),
+      ],
+    );
+  }
+
+  Widget _formularioRecuperar() {
+    final enviado = _mensajeEnviado != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _encabezado(
+          'Recuperar contraseña',
+          'Escribe tu usuario o el correo de tu cuenta y te enviaremos un enlace '
+              'para crear una contraseña nueva.',
+        ),
+        const SizedBox(height: 22),
+        if (enviado) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.ok.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.mark_email_read_outlined, color: AppColors.ok),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '$_mensajeEnviado\n\nEl enlace vence en 30 minutos. Si no lo '
+                  'ves, revisa la carpeta de spam.',
+                  style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.char),
+                ),
+              ),
+            ]),
+          ),
+        ] else ...[
+          TextField(
+            controller: _identCtrl,
+            focusNode: _identFoco,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Usuario o correo',
+              prefixIcon: Icon(Icons.alternate_email),
+            ),
+            onSubmitted: (_) => _enviarRecuperacion(),
+          ),
+          if (_error) ...[
+            const SizedBox(height: 12),
+            _cajaError(_mensajeError ?? 'No se pudo enviar la solicitud.'),
+          ],
+          const SizedBox(height: 22),
+          ElevatedButton(
+            onPressed: _verificando ? null : _enviarRecuperacion,
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+            ),
+            child: _verificando
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text('Enviar enlace'),
+          ),
+        ],
+        const SizedBox(height: 10),
+        TextButton.icon(
+          onPressed: _volverAlLogin,
+          icon: const Icon(Icons.arrow_back, size: 18),
+          label: const Text('Volver a iniciar sesión'),
+        ),
+      ],
+    );
   }
 
   Future<void> _entrar() async {
@@ -73,32 +267,16 @@ class _AdminLoginDialogState extends State<_AdminLoginDialog> {
   }
 
   Widget _formulario() {
+    if (_recuperando) return _formularioRecuperar();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Bienvenido',
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w900, color: AppColors.char),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.of(context).pop(false),
-            ),
-          ],
-        ),
-        const Text('Ingresa para gestionar stock, reservas y ventas.',
-            style: TextStyle(color: AppColors.steel, fontSize: 13)),
+        _encabezado('Bienvenido', 'Ingresa para gestionar stock, reservas y ventas.'),
         const SizedBox(height: 22),
         TextField(
           controller: _usuarioCtrl,
+          focusNode: _usuarioFoco,
           autofocus: true,
           decoration: const InputDecoration(
             labelText: 'Usuario',
@@ -120,27 +298,18 @@ class _AdminLoginDialogState extends State<_AdminLoginDialog> {
           obscureText: _ocultar,
           onSubmitted: (_) => _entrar(),
         ),
-        if (_error) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.bad.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(children: [
-              Icon(Icons.error_outline, size: 18, color: AppColors.bad),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _mensajeError ?? 'Usuario o contraseña incorrectos.',
-                  style: TextStyle(color: AppColors.bad, fontSize: 12.5),
-                ),
-              ),
-            ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _verificando ? null : _irARecuperar,
+            child: const Text('¿Olvidaste tu contraseña?'),
           ),
+        ),
+        if (_error) ...[
+          const SizedBox(height: 4),
+          _cajaError(_mensajeError ?? 'Usuario o contraseña incorrectos.'),
         ],
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
         ElevatedButton(
           onPressed: _verificando ? null : _entrar,
           style: ElevatedButton.styleFrom(

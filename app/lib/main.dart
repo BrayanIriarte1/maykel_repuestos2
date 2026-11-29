@@ -4,6 +4,7 @@ import 'api_service.dart';
 import 'config.dart';
 import 'screens/admin_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/restablecer_clave_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +46,17 @@ class _MaykelRepuestosAppState extends State<MaykelRepuestosApp> {
     ));
   }
 
+  /// Enlace del correo de recuperación: `/restablecer?t=<enlace>`. El nombre
+  /// de la ruta queda sin el enlace, para que no siga visible en la barra.
+  Route<dynamic>? _rutaRestablecer(String destino) {
+    if (!destino.startsWith('/restablecer')) return null;
+    final token = Uri.tryParse(destino)?.queryParameters['t'] ?? '';
+    return MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/restablecer'),
+      builder: (_) => RestablecerClaveScreen(token: token),
+    );
+  }
+
   Route<dynamic> _ruta(String nombre) {
     final admin = nombre == '/admin';
     return MaterialPageRoute<void>(
@@ -67,9 +79,12 @@ class _MaykelRepuestosAppState extends State<MaykelRepuestosApp> {
         _ruta('/'),
         if (inicial.startsWith('/admin') && ApiService.instance.sesionAdminActiva)
           _ruta('/admin'),
+        if (_rutaRestablecer(inicial) case final r?) r,
       ],
       onGenerateRoute: (settings) {
         final destino = settings.name ?? '/';
+        final restablecer = _rutaRestablecer(destino);
+        if (restablecer != null) return restablecer;
         if (destino.startsWith('/admin') && ApiService.instance.sesionAdminActiva) {
           return _ruta('/admin');
         }

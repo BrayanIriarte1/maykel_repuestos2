@@ -7,7 +7,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
@@ -114,6 +116,87 @@ bool verificarPassword(String password, String guardado) =>
 
 late final Jwt jwt;
 final limitadorLogin = LimitadorIntentos();
+
+// ---------- Recuperación de contraseña ----------
+
+/// Solicitudes de enlace (por IP y por usuario/correo) y enlaces inválidos (por IP).
+final limitadorRecuperacion =
+    LimitadorIntentos(maxIntentos: 5, bloqueo: const Duration(minutes: 30));
+final limitadorRestablecer = LimitadorIntentos(maxIntentos: 10);
+
+const _mensajeRecuperacion =
+    'Si los datos corresponden a una cuenta activa, te enviamos un correo con '
+    'un enlace para crear una nueva contraseña.';
+
+/// Enlace aleatorio de 256 bits (base64url, sin relleno).
+String _tokenRecuperacion() {
+  final r = Random.secure();
+  return base64Url
+      .encode(List<int>.generate(32, (_) => r.nextInt(256)))
+      .replaceAll('=', '');
+}
+
+String _hashToken(String token) => sha256.convert(utf8.encode(token)).toString();
+
+bool _formatoTokenValido(String t) => RegExp(r'^[A-Za-z0-9_-]{40,64}$').hasMatch(t);
+
+String _recortar(String s) => s.length > 100 ? s.substring(0, 100) : s;
+
+/// Dirección pública del sitio para armar el enlace del correo. Nunca se toma
+/// de la petición (cabecera Host), para que nadie pueda desviar el enlace.
+String _sitioUrl() {
+  var url = db.env['SITIO_URL'] ?? '';
+  final cors = db.env['CORS_ORIGIN'] ?? '';
+  if (url.isEmpty && cors.startsWith('http') && !cors.contains(',')) url = cors;
+  if (url.isEmpty) url = 'https://maykel-repuestos2.cl';
+  return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+}
+
+/// Crea el enlace y envía el correo. Corre en segundo plano para que la
+/// respuesta tarde lo mismo exista o no la cuenta.
+Future<void> _procesarRecuperacion(String identificador, String ip) async {
+  try {
+    final rows = await db.conn.execute(
+      Sql.named('''
+        SELECT id, usuario, nombre, email FROM usuarios
+        WHERE activo IS NOT FALSE
+          AND (lower(usuario) = @i OR lower(email) = @i)
+        LIMIT 1
+      '''),
+      parameters: {'i': identificador},
+    );
+    if (rows.isEmpty || !(rows.first[3]?.toString() ?? '').contains('@')) {
+      await _auditar(_recortar(identificador), '/api/auth/recuperar', 'POST',
+          'RECUPERACION_SIN_CUENTA', ip);
+      return;
+    }
+    final r = rows.first;
+    final id = r[0] as int;
+    final usuario = r[1].toString();
+    final token = _tokenRecuperacion();
+    // Un enlace nuevo anula los anteriores que no se usaron.
+    await db.conn.execute(
+      Sql.named('UPDATE recuperaciones_clave SET usado_en = NOW() '
+          'WHERE usuario_id = @id AND usado_en IS NULL'),
+      parameters: {'id': id},
+    );
+    await db.conn.execute(
+      Sql.named('''
+        INSERT INTO recuperaciones_clave (usuario_id, token_hash, expira_en, ip_origen)
+        VALUES (@id, @h, NOW() + INTERVAL '30 minutes', @ip)
+      '''),
+      parameters: {'id': id, 'h': _hashToken(token), 'ip': ip},
+    );
+    final enlace = '${_sitioUrl()}/#/restablecer?t=$token';
+    final enviado = await Notificador(db.env).enviarRecuperacionClave(
+        r[3].toString(), r[2]?.toString() ?? usuario, usuario, enlace);
+    await _auditar(usuario, '/api/auth/recuperar', 'POST',
+        enviado ? 'RECUPERACION_ENVIADA' : 'RECUPERACION_SIN_SMTP', ip);
+  } catch (e) {
+    print('⚠️ No se pudo enviar el correo de recuperación: $e');
+    await _auditar(null, '/api/auth/recuperar', 'POST', 'RECUPERACION_ERROR', ip);
+  }
+}
 
 Future<void> _auditar(String? usuario, String ruta, String metodo,
     String resultado, String? ip) async {
@@ -527,6 +610,8 @@ Future<void> _limpiarRegistrosAntiguos() async {
         "DELETE FROM logs_auditoria WHERE fecha < NOW() - INTERVAL '180 days'");
     await db.conn.execute(
         "DELETE FROM metricas_demanda WHERE fecha_evento < NOW() - INTERVAL '365 days'");
+    await db.conn.execute(
+        "DELETE FROM recuperaciones_clave WHERE creado_en < NOW() - INTERVAL '30 days'");
   } catch (e) {
     print('⚠️ No se pudo limpiar registros antiguos: $e');
   }
@@ -662,6 +747,93 @@ void main(List<String> args) async {
       'expira_en_segundos': jwt.duracion.inSeconds,
       ...sesion,
     });
+  });
+
+  // ---------- ¿Olvidaste tu contraseña? ----------
+
+  // Pide un enlace por correo. La respuesta es siempre la misma, para no
+  // revelar qué usuarios o correos existen.
+  router.post('/api/auth/recuperar', (Request req) async {
+    final body = await _leerJsonBody(req);
+    final ident = (body?['identificador'] ?? '').toString().trim().toLowerCase();
+    if (ident.isEmpty) return _errorResponse('Escribe tu usuario o tu correo.');
+    final ip = _ipDe(req) ?? 'desconocida';
+    if (limitadorRecuperacion.bloqueado('ip|$ip') ||
+        limitadorRecuperacion.bloqueado('id|$ident')) {
+      await _auditar(_recortar(ident), '/api/auth/recuperar', 'POST', 'BLOQUEADO_429', ip);
+      return _jsonResponse({
+        'error': 'Demasiadas solicitudes. Espera 30 minutos e inténtalo de nuevo.'
+      }, status: 429);
+    }
+    limitadorRecuperacion.registrarFallo('ip|$ip');
+    limitadorRecuperacion.registrarFallo('id|$ident');
+    unawaited(_procesarRecuperacion(ident, ip));
+    return _jsonResponse({'ok': true, 'mensaje': _mensajeRecuperacion});
+  });
+
+  // Indica si un enlace sigue vigente (para avisar antes de pedir la clave).
+  router.post('/api/auth/restablecer/verificar', (Request req) async {
+    final body = await _leerJsonBody(req);
+    final token = (body?['token'] ?? '').toString();
+    if (!_formatoTokenValido(token)) return _jsonResponse({'valido': false});
+    final r = await db.conn.execute(
+      Sql.named('''
+        SELECT u.usuario FROM recuperaciones_clave r JOIN usuarios u ON u.id = r.usuario_id
+        WHERE r.token_hash = @h AND r.usado_en IS NULL AND r.expira_en > NOW()
+          AND u.activo IS NOT FALSE
+      '''),
+      parameters: {'h': _hashToken(token)},
+    );
+    return _jsonResponse(
+        {'valido': r.isNotEmpty, if (r.isNotEmpty) 'usuario': r.first[0].toString()});
+  });
+
+  // Guarda la nueva contraseña y anula el enlace.
+  router.post('/api/auth/restablecer', (Request req) async {
+    final body = await _leerJsonBody(req);
+    final token = (body?['token'] ?? '').toString();
+    final password = (body?['password'] ?? '').toString();
+    final ip = _ipDe(req) ?? 'desconocida';
+    if (limitadorRestablecer.bloqueado(ip)) {
+      return _jsonResponse({
+        'error': 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.'
+      }, status: 429);
+    }
+    final errorClave = _validarClaveNueva(password);
+    if (errorClave != null) return _errorResponse(errorClave);
+    final r = !_formatoTokenValido(token)
+        ? null
+        : await db.conn.execute(
+            Sql.named('''
+              UPDATE recuperaciones_clave r SET usado_en = NOW()
+              FROM usuarios u
+              WHERE r.token_hash = @h AND r.usado_en IS NULL AND r.expira_en > NOW()
+                AND u.id = r.usuario_id AND u.activo IS NOT FALSE
+              RETURNING u.id, u.usuario
+            '''),
+            parameters: {'h': _hashToken(token)},
+          );
+    if (r == null || r.isEmpty) {
+      limitadorRestablecer.registrarFallo(ip);
+      await _auditar(null, '/api/auth/restablecer', 'POST', 'ENLACE_INVALIDO', ip);
+      return _jsonResponse({
+        'error': 'El enlace no es válido o ya venció. Pide uno nuevo desde '
+            '"¿Olvidaste tu contraseña?".'
+      }, status: 400);
+    }
+    final id = r.first[0] as int;
+    final usuario = r.first[1].toString();
+    await db.conn.execute(
+      Sql.named('UPDATE usuarios SET password_hash = @p WHERE id = @id'),
+      parameters: {'p': hashPassword(password), 'id': id},
+    );
+    await db.conn.execute(
+      Sql.named('UPDATE recuperaciones_clave SET usado_en = NOW() '
+          'WHERE usuario_id = @id AND usado_en IS NULL'),
+      parameters: {'id': id},
+    );
+    await _auditar(usuario, '/api/auth/restablecer', 'POST', 'CLAVE_RESTABLECIDA', ip);
+    return _jsonResponse({'ok': true, 'usuario': usuario});
   });
 
   // ==========================================================================

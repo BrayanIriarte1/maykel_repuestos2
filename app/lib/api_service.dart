@@ -267,6 +267,49 @@ class ApiService {
     return false;
   }
 
+  // ---------- Recuperación de contraseña ----------
+
+  /// Pide el correo con el enlace. Devuelve el mensaje (siempre el mismo,
+  /// exista o no la cuenta).
+  Future<String> solicitarRecuperacion(String identificador) async {
+    final resp = await http.post(
+      _uri('/api/auth/recuperar'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'identificador': identificador}),
+    );
+    if (resp.statusCode != 200) {
+      throw ApiException(_mensajeError(resp) ?? 'No se pudo enviar la solicitud.');
+    }
+    return (jsonDecode(resp.body) as Map)['mensaje']?.toString() ?? '';
+  }
+
+  /// Usuario dueño del enlace, o null si el enlace no sirve.
+  Future<String?> verificarEnlaceRecuperacion(String token) async {
+    final resp = await http.post(
+      _uri('/api/auth/restablecer/verificar'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'token': token}),
+    );
+    if (resp.statusCode != 200) {
+      throw ApiException(_mensajeError(resp) ?? 'No se pudo revisar el enlace.');
+    }
+    final data = jsonDecode(resp.body) as Map;
+    return data['valido'] == true ? data['usuario']?.toString() ?? '' : null;
+  }
+
+  /// Guarda la nueva contraseña. Devuelve el usuario.
+  Future<String> restablecerClave(String token, String password) async {
+    final resp = await http.post(
+      _uri('/api/auth/restablecer'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'token': token, 'password': password}),
+    );
+    if (resp.statusCode != 200) {
+      throw ApiException(_mensajeError(resp) ?? 'No se pudo cambiar la contraseña.');
+    }
+    return (jsonDecode(resp.body) as Map)['usuario']?.toString() ?? '';
+  }
+
   void _guardarSesion(Map<String, dynamic> data) {
     _authHeader = 'Bearer ${data['token']}';
     _sesion = SesionAdmin.fromJson(data);

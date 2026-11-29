@@ -27,7 +27,7 @@ class DatabaseService {
       'CALLMEBOT_TELEFONO', 'CALLMEBOT_APIKEY',
       'WHATSAPP_API_VERSION', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER',
       'SMTP_PASS', 'SMTP_SSL', 'SMTP_FROM', 'EMAIL_DESTINO',
-      'JWT_SECRET', 'JWT_HORAS', 'CORS_ORIGIN', 'TRUST_PROXY', 'API_DOCS',
+      'JWT_SECRET', 'JWT_HORAS', 'CORS_ORIGIN', 'TRUST_PROXY', 'API_DOCS', 'SITIO_URL',
     ]) {
       final valor = Platform.environment[clave] ?? archivoEnv[clave];
       if (valor != null && valor.isNotEmpty) env[clave] = valor;

@@ -47,7 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _pagina = 1;
   bool _cargandoCat = false;
   String? _errorCat;
-  static const _porPagina = 12;
+  static const _porPagina = 8;
   final _resultadosKey = GlobalKey();
 
   /// Cambia con cada búsqueda nueva: los resultados entran con una animación
@@ -208,7 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Carga una página del catálogo (12 por página: la lista no crece sin límite).
+  /// Carga una página del catálogo (8 por página: liviana y rápida de dibujar).
   Future<void> _buscarCatalogo({int pagina = 1, bool scroll = false}) async {
     setState(() {
       _cargandoCat = true;
@@ -1643,11 +1643,11 @@ class _HomeScreenState extends State<HomeScreen> {
             }),
             if (!primeraCarga && _errorCat == null && _items.isNotEmpty) ...[
               const SizedBox(height: 40),
-              Paginador(
+              Center(child: Paginador(
                 pagina: _pagina,
                 total: totalPaginas,
                 onPagina: (p) => _buscarCatalogo(pagina: p, scroll: true),
-              ),
+              )),
             ],
           ],
         ),

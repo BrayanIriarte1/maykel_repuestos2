@@ -149,7 +149,6 @@ class Paginador extends StatelessWidget {
           duration: const Duration(milliseconds: 150),
           constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: activo ? AppColors.red : Colors.white,
             borderRadius: BorderRadius.circular(12),
@@ -158,12 +157,18 @@ class Paginador extends StatelessWidget {
                 ? [BoxShadow(color: AppColors.red.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))]
                 : null,
           ),
-          child: icono != null
-              ? Icon(icono, size: 20, color: destino == null ? AppColors.paper2 : AppColors.char)
-              : Text(texto,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: activo ? Colors.white : AppColors.char)),
+          // Center con factor 1: el botón mide lo que su contenido (mínimo 42 px)
+          // y no se estira a todo el ancho disponible.
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: icono != null
+                ? Icon(icono, size: 20, color: destino == null ? AppColors.paper2 : AppColors.char)
+                : Text(texto,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: activo ? Colors.white : AppColors.char)),
+          ),
         ),
       ),
     );
@@ -188,7 +193,11 @@ class Paginador extends StatelessWidget {
       hijos.add(_boton('${paginas[i]}', destino: paginas[i], activo: paginas[i] == pagina));
     }
     hijos.add(_boton('', icono: Icons.chevron_right, destino: pagina < total ? pagina + 1 : null));
-    return Wrap(alignment: WrapAlignment.center, runSpacing: 8, children: hijos);
+    return Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 8,
+        children: hijos);
   }
 }
 

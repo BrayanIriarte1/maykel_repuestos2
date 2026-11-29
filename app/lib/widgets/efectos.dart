@@ -316,3 +316,122 @@ class _DesplazamientoConTecladoState extends State<DesplazamientoConTeclado> {
     );
   }
 }
+
+/// Teclado y barra de desplazamiento para el panel administrativo.
+///
+/// Cada sección del panel tiene su propia lista desplazable (sin un
+/// controlador común), así que se busca la lista vertical principal de la
+/// sección visible (la de mayor alto) y se mueve esa. Mismas teclas que en la
+/// página pública. La barra se muestra siempre, en rojo y más gruesa.
+class TecladoPanel extends StatefulWidget {
+  final Widget child;
+  const TecladoPanel({super.key, required this.child});
+
+  @override
+  State<TecladoPanel> createState() => _TecladoPanelState();
+}
+
+class _TecladoPanelState extends State<TecladoPanel> {
+  double? _destino;
+  ScrollPosition? _ultima;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_tecla);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_tecla);
+    super.dispose();
+  }
+
+  /// Lista vertical más alta dentro del panel (la de la sección activa).
+  ScrollPosition? _principal() {
+    ScrollPosition? mejor;
+    void visitar(Element e) {
+      if (e is StatefulElement && e.state is ScrollableState) {
+        final s = e.state as ScrollableState;
+        final p = s.position;
+        if (axisDirectionToAxis(s.axisDirection) == Axis.vertical &&
+            p.hasContentDimensions &&
+            p.hasViewportDimension &&
+            p.maxScrollExtent > 0 &&
+            (mejor == null || p.viewportDimension > mejor!.viewportDimension)) {
+          mejor = p;
+        }
+      }
+      e.visitChildElements(visitar);
+    }
+
+    (context as Element).visitChildElements(visitar);
+    return mejor;
+  }
+
+  bool _tecla(KeyEvent e) {
+    if (e is KeyUpEvent || !mounted) return false;
+    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) return false;
+    if (ModalRoute.of(context)?.isCurrent == false) return false; // diálogo abierto
+    final k = e.logicalKey;
+    final mayus = HardwareKeyboard.instance.isShiftPressed;
+    final teclas = {
+      LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.pageDown,
+      LogicalKeyboardKey.pageUp, LogicalKeyboardKey.home, LogicalKeyboardKey.end,
+    };
+    // Espacio solo si no hay un botón u otro control con el foco (lo activaría).
+    final espacioLibre = k == LogicalKeyboardKey.space &&
+        (FocusManager.instance.primaryFocus == null ||
+            FocusManager.instance.primaryFocus == FocusManager.instance.rootScope ||
+            FocusManager.instance.primaryFocus is FocusScopeNode);
+    if (!teclas.contains(k) && !espacioLibre) return false;
+    final p = _principal();
+    if (p == null) return false;
+    if (!identical(p, _ultima)) _destino = null;
+    _ultima = p;
+    final alto = p.viewportDimension;
+    double delta;
+    if (k == LogicalKeyboardKey.arrowDown) {
+      delta = 100;
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      delta = -100;
+    } else if (k == LogicalKeyboardKey.pageDown || (k == LogicalKeyboardKey.space && !mayus)) {
+      delta = alto * 0.85;
+    } else if (k == LogicalKeyboardKey.pageUp || (k == LogicalKeyboardKey.space && mayus)) {
+      delta = -alto * 0.85;
+    } else if (k == LogicalKeyboardKey.home) {
+      _destino = null;
+      delta = -p.pixels;
+    } else {
+      _destino = null;
+      delta = p.maxScrollExtent - p.pixels;
+    }
+    final base = (_destino != null && p.isScrollingNotifier.value) ? _destino! : p.pixels;
+    final destino = (base + delta).clamp(p.minScrollExtent, p.maxScrollExtent);
+    _destino = destino;
+    p.animateTo(destino, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Barra visible en todas las listas del panel (antes solo aparecía al
+    // pasar el mouse y costaba encontrarla).
+    return Theme(
+      data: Theme.of(context).copyWith(
+        scrollbarTheme: ScrollbarThemeData(
+          thumbVisibility: WidgetStateProperty.all(true),
+          trackVisibility: WidgetStateProperty.all(true),
+          thickness: WidgetStateProperty.all(10),
+          radius: const Radius.circular(8),
+          thumbColor: WidgetStateProperty.resolveWith((s) =>
+              AppColors.red.withValues(alpha: s.contains(WidgetState.dragged) || s.contains(WidgetState.hovered) ? 0.9 : 0.6)),
+          trackColor: WidgetStateProperty.all(Colors.black.withValues(alpha: 0.05)),
+          trackBorderColor: WidgetStateProperty.all(Colors.transparent),
+          crossAxisMargin: 2,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
+}

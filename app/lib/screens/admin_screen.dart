@@ -407,7 +407,7 @@ class _AdminScreenState extends State<AdminScreen> {
                       child: Column(
                         children: [
                           if (!esAngosto) _buildTopbar(),
-                          Expanded(child: _buildContenido()),
+                          Expanded(child: TecladoPanel(child: _buildContenido())),
                         ],
                       ),
                     ),

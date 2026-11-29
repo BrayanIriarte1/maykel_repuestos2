@@ -1415,6 +1415,11 @@ class _UsrTarjetaUsuarioState extends State<UsrTarjetaUsuario> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12.5, color: AppColors.steel)),
+                  if (!u.correoPendiente && u.email.isNotEmpty)
+                    Text(u.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: AppColors.steel)),
                 ]),
               ),
             ]),
@@ -1426,6 +1431,11 @@ class _UsrTarjetaUsuarioState extends State<UsrTarjetaUsuario> {
               PillEstado(widget.rolNombre, AdminColores.azul.last, icono: Icons.shield_outlined),
               PillEstado(u.activo ? 'Activo' : 'Inactivo', u.activo ? AppColors.ok : AppColors.steel,
                   icono: u.activo ? Icons.check_circle_outline : Icons.pause_circle_outline),
+              if (u.correoPendiente)
+                const Tooltip(
+                  message: 'Sin correo real: no puede recuperar su contraseña. Edítalo para agregarlo.',
+                  child: PillEstado('Falta correo', AppColors.warn, icono: Icons.mark_email_unread_outlined),
+                ),
             ]),
           ),
           const SizedBox(height: 6),
@@ -1506,7 +1516,9 @@ class _UsrListaUsuariosState extends State<UsrListaUsuarios> {
       if (_estado == 'inactivos' && u.activo) return false;
       if (_rolId != null && u.rolId != _rolId) return false;
       if (q.isEmpty) return true;
-      return u.usuario.toLowerCase().contains(q) || u.nombre.toLowerCase().contains(q);
+      return u.usuario.toLowerCase().contains(q) ||
+          u.nombre.toLowerCase().contains(q) ||
+          u.email.toLowerCase().contains(q);
     }).toList();
 
     if (widget.usuarios.isEmpty) {
@@ -1534,7 +1546,7 @@ class _UsrListaUsuariosState extends State<UsrListaUsuarios> {
           child: TextField(
             onChanged: (v) => setState(() => _busqueda = v),
             decoration: const InputDecoration(
-              hintText: 'Buscar por nombre o usuario',
+              hintText: 'Buscar por nombre, usuario o correo',
               prefixIcon: Icon(Icons.search, size: 20),
               isDense: true,
             ),
@@ -1889,6 +1901,9 @@ class _UsrUsuarioDialog extends StatefulWidget {
 class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
   late final _usuarioCtrl = TextEditingController(text: widget.usuario?.usuario ?? '');
   late final _nombreCtrl = TextEditingController(text: widget.usuario?.nombre ?? '');
+  // Un correo provisional antiguo no se muestra: hay que escribir el real.
+  late final _correoCtrl = TextEditingController(
+      text: (widget.usuario?.correoPendiente ?? false) ? '' : widget.usuario?.email ?? '');
   final _passwordCtrl = TextEditingController();
   late int? _rolId = widget.usuario?.rolId ?? (widget.roles.isNotEmpty ? widget.roles.first.id : null);
   late bool _activo = widget.usuario?.activo ?? true;
@@ -1903,11 +1918,21 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
   void dispose() {
     _usuarioCtrl.dispose();
     _nombreCtrl.dispose();
+    _correoCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
 
   String? get _errUsuario => _intento && _usuarioCtrl.text.trim().isEmpty ? 'El usuario es obligatorio.' : null;
+
+  String? get _errCorreo {
+    if (!_intento) return null;
+    final c = _correoCtrl.text.trim().toLowerCase();
+    if (c.isEmpty) return 'El correo es obligatorio.';
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$').hasMatch(c)) return 'Escribe un correo válido.';
+    if (c.endsWith('@maykelrepuestos.cl')) return 'Usa el correo real de la persona.';
+    return null;
+  }
 
   String? get _errClave {
     final c = _passwordCtrl.text;
@@ -1919,6 +1944,7 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
   Future<void> _guardar() async {
     setState(() => _intento = true);
     if (_usuarioCtrl.text.trim().isEmpty) return;
+    if (_errCorreo != null) return;
     if (_esNuevo && _passwordCtrl.text.isEmpty) return;
     if (_passwordCtrl.text.isNotEmpty && usrErrorClave(_passwordCtrl.text) != null) return;
     if (_rolId == null) {
@@ -1937,11 +1963,13 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
           password: _passwordCtrl.text,
           rolId: _rolId!,
           nombre: _nombreCtrl.text.trim(),
+          email: _correoCtrl.text.trim().toLowerCase(),
         );
       } else {
         await ApiService.instance.actualizarUsuarioAdmin(
           u.id,
           nombre: _nombreCtrl.text.trim(),
+          email: _correoCtrl.text.trim().toLowerCase(),
           rolId: _rolId,
           password: _passwordCtrl.text,
           activo: _activo,
@@ -2002,9 +2030,29 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
                 icono: Icons.badge_outlined,
                 onChanged: (_) => setState(() {}),
               ),
+              const SizedBox(height: 14),
+              CfgCampo(
+                controller: _correoCtrl,
+                etiqueta: 'Correo electrónico',
+                hint: 'nombre@gmail.com',
+                ayuda: 'Obligatorio. Aquí llega el enlace de «¿Olvidaste tu contraseña?».',
+                icono: Icons.mail_outline,
+                teclado: TextInputType.emailAddress,
+                errorText: _errCorreo,
+                onChanged: (_) => setState(() {}),
+              ),
             ]),
           ),
         ]),
+        if (widget.usuario?.correoPendiente ?? false) ...[
+          const SizedBox(height: 12),
+          const CfgAviso(
+            texto: 'Este usuario tiene un correo provisional (@maykelrepuestos.cl) que no es de la empresa. '
+                'Escribe su correo real para que pueda recuperar su contraseña.',
+            color: AppColors.warn,
+            icono: Icons.mark_email_unread_outlined,
+          ),
+        ],
         const SizedBox(height: 22),
         CfgEtiquetaSeccion(_esNuevo ?  'Contraseña' : 'Cambiar contraseña', Icons.lock_outline),
         const SizedBox(height: 12),

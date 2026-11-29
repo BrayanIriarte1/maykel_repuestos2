@@ -376,6 +376,11 @@ class UsuarioAdmin {
   final String nombre;
   final int rolId;
   final bool activo;
+  final String email;
+
+  /// Tiene el correo provisional antiguo: no puede recuperar su contraseña
+  /// hasta que se le asigne uno real.
+  final bool correoPendiente;
 
   UsuarioAdmin({
     required this.id,
@@ -383,6 +388,8 @@ class UsuarioAdmin {
     required this.nombre,
     required this.rolId,
     required this.activo,
+    this.email = '',
+    this.correoPendiente = false,
   });
 
   factory UsuarioAdmin.fromJson(Map<String, dynamic> json) {
@@ -392,6 +399,8 @@ class UsuarioAdmin {
       nombre: json['nombre'] as String? ?? '',
       rolId: (json['rolId'] as num?)?.toInt() ?? 0,
       activo: json['activo'] as bool? ?? true,
+      email: json['email'] as String? ?? '',
+      correoPendiente: json['correoPendiente'] as bool? ?? false,
     );
   }
 }

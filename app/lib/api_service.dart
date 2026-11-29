@@ -625,6 +625,7 @@ class ApiService {
     required String usuario,
     required String password,
     required int rolId,
+    required String email,
     String nombre = '',
   }) async {
     final resp = await http.post(
@@ -635,6 +636,7 @@ class ApiService {
         'password': password,
         'rolId': rolId,
         'nombre': nombre,
+        'email': email,
       }),
     );
     if (resp.statusCode != 201) {
@@ -649,9 +651,11 @@ class ApiService {
     int? rolId,
     String? password,
     bool? activo,
+    String? email,
   }) async {
     final body = <String, dynamic>{};
     if (nombre != null) body['nombre'] = nombre;
+    if (email != null) body['email'] = email;
     if (rolId != null) body['rolId'] = rolId;
     if (password != null && password.isNotEmpty) body['password'] = password;
     if (activo != null) body['activo'] = activo;

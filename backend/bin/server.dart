@@ -79,6 +79,30 @@ String? _validarClaveNueva(String clave) {
   return null;
 }
 
+/// Correos inventados que el panel asignaba antes (`usuario@maykelrepuestos.cl`).
+/// Ese dominio no es de Maykel Repuestos 2: no se usan para recuperar claves.
+bool _correoProvisional(String email) =>
+    email.trim().toLowerCase().endsWith('@maykelrepuestos.cl');
+
+/// Correo obligatorio, con formato válido, real y sin repetir entre usuarios.
+Future<String?> _validarCorreoUsuario(String email, {int? exceptoId}) async {
+  if (email.isEmpty) {
+    return 'El correo es obligatorio: ahí llega el enlace para recuperar la contraseña.';
+  }
+  if (email.length > 120 || !RegExp(r'^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$').hasMatch(email)) {
+    return 'Escribe un correo válido (por ejemplo, nombre@gmail.com).';
+  }
+  if (_correoProvisional(email)) {
+    return 'Ese dominio (@maykelrepuestos.cl) no es de la empresa: usa el correo real de la persona.';
+  }
+  final r = await db.conn.execute(
+    Sql.named('SELECT 1 FROM usuarios WHERE lower(email) = @e AND id <> @id'),
+    parameters: {'e': email, 'id': exceptoId ?? -1},
+  );
+  if (r.isNotEmpty) return 'Ese correo ya está asignado a otro usuario.';
+  return null;
+}
+
 Future<bool> _rolExiste(int id) async {
   final r = await db.conn.execute(
     Sql.named('SELECT 1 FROM roles WHERE id = @id'),
@@ -173,6 +197,12 @@ Future<void> _procesarRecuperacion(String identificador, String ip) async {
     if (rows.isEmpty || !(rows.first[3]?.toString() ?? '').contains('@')) {
       await _auditar(_recortar(identificador), '/api/auth/recuperar', 'POST',
           'RECUPERACION_SIN_CUENTA', ip);
+      return;
+    }
+    // Correo provisional heredado: el enlace no se envía a un dominio ajeno.
+    if (_correoProvisional(rows.first[3].toString())) {
+      await _auditar(rows.first[1].toString(), '/api/auth/recuperar', 'POST',
+          'RECUPERACION_CORREO_PENDIENTE', ip);
       return;
     }
     final r = rows.first;
@@ -2108,16 +2138,19 @@ void main(List<String> args) async {
 
   router.get('/api/admin/usuarios', (Request req) async {
     final rows = await db.conn.execute(
-        'SELECT id, usuario, nombre, rol_id, activo FROM usuarios ORDER BY id ASC');
-    return _jsonResponse(rows
-        .map((r) => {
-              'id': r[0],
-              'usuario': r[1],
-              'nombre': r[2],
-              'rolId': r[3] ?? 1,
-              'activo': r[4],
-            })
-        .toList());
+        'SELECT id, usuario, nombre, rol_id, activo, email FROM usuarios ORDER BY id ASC');
+    return _jsonResponse(rows.map((r) {
+      final email = r[5]?.toString() ?? '';
+      return {
+        'id': r[0],
+        'usuario': r[1],
+        'nombre': r[2],
+        'rolId': r[3] ?? 1,
+        'activo': r[4],
+        'email': email,
+        'correoPendiente': _correoProvisional(email),
+      };
+    }).toList());
   });
 
   router.post('/api/admin/usuarios', (Request req) async {
@@ -2126,6 +2159,7 @@ void main(List<String> args) async {
     final password = body?['password']?.toString() ?? '';
     final nombre = body?['nombre']?.toString().trim() ?? usuario;
     final rolId = _numDe(body?['rolId'], 2).toInt();
+    final email = (body?['email'] ?? '').toString().trim().toLowerCase();
 
     if (usuario.isEmpty || password.isEmpty) {
       return _errorResponse('Usuario y contraseña obligatorios');
@@ -2133,6 +2167,8 @@ void main(List<String> args) async {
     if (!RegExp(r'^[A-Za-z0-9._-]{3,40}$').hasMatch(usuario)) {
       return _errorResponse('El usuario debe tener 3 a 40 caracteres (letras, números, punto, guion).');
     }
+    final errorCorreo = await _validarCorreoUsuario(email);
+    if (errorCorreo != null) return _errorResponse(errorCorreo);
     final errorClave = _validarClaveNueva(password);
     if (errorClave != null) return _errorResponse(errorClave);
     if (!await _rolExiste(rolId)) return _errorResponse('El rol seleccionado no existe');
@@ -2154,7 +2190,7 @@ void main(List<String> args) async {
       parameters: {
         'usr': usuario,
         'nom': nombre,
-        'email': '$usuario@maykelrepuestos.cl',
+        'email': email,
         'pwd': hashPassword(password),
         'rol': rolId == 1 ? 'SUPERADMIN' : 'VENDEDOR',
         'rolId': rolId,
@@ -2167,6 +2203,8 @@ void main(List<String> args) async {
       'nombre': nombre,
       'rolId': rolId,
       'activo': true,
+      'email': email,
+      'correoPendiente': false,
     }, status: 201);
   });
 
@@ -2189,6 +2227,13 @@ void main(List<String> args) async {
     if (nombre != null && nombre.isNotEmpty) {
       sets.add('nombre = @nombre');
       params['nombre'] = nombre;
+    }
+    if (body.containsKey('email')) {
+      final email = (body['email'] ?? '').toString().trim().toLowerCase();
+      final errorCorreo = await _validarCorreoUsuario(email, exceptoId: idNum);
+      if (errorCorreo != null) return _errorResponse(errorCorreo);
+      sets.add('email = @email');
+      params['email'] = email;
     }
     if (body['rolId'] != null) {
       final rolId = _numDe(body['rolId']).toInt();

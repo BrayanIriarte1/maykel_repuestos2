@@ -73,7 +73,7 @@ poner CALLMEBOT_TELEFONO "$WT"; poner CALLMEBOT_APIKEY "$WK"
 poner WHATSAPP_PHONE_ID "$MI"; poner WHATSAPP_TOKEN "$MT"
 poner WHATSAPP_PLANTILLA_CLIENTE "$PC"; poner WHATSAPP_PLANTILLA_EQUIPO "$PE"
 poner WHATSAPP_DESTINO "$TE"; poner WHATSAPP_PLANTILLA_IDIOMA "${MI:+es}"
-chmod 600 "$f"
+chgrp maykel "$f" 2>/dev/null; chmod 640 "$f"
 systemctl restart maykel && sleep 3 && systemctl is-active maykel
 '@
 # PowerShell 5.1 altera las comillas de los argumentos a programas externos:

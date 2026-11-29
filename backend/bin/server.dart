@@ -124,6 +124,11 @@ final limitadorRecuperacion =
     LimitadorIntentos(maxIntentos: 5, bloqueo: const Duration(minutes: 30));
 final limitadorRestablecer = LimitadorIntentos(maxIntentos: 10);
 
+/// Reservas públicas: máximo 5 por hora por IP y por correo del cliente.
+final limitadorReservas = LimitadorIntentos(
+    maxIntentos: int.tryParse(Platform.environment['RESERVAS_POR_HORA'] ?? '') ?? 5,
+    bloqueo: const Duration(hours: 1));
+
 const _mensajeRecuperacion =
     'Si los datos corresponden a una cuenta activa, te enviamos un correo con '
     'un enlace para crear una nueva contraseña.';
@@ -1280,6 +1285,20 @@ void main(List<String> args) async {
       return _errorResponse(
           'Por favor ingrese un canal de contacto válido para enviar su comprobante');
     }
+
+    // Freno anti-abuso: cada reserva envía correos y avisos, así que se
+    // limita por IP y por correo del cliente.
+    final ip = _ipDe(req) ?? 'desconocida';
+    final claveCorreo = 'correo|${email.toLowerCase()}';
+    if (limitadorReservas.bloqueado('ip|$ip') || limitadorReservas.bloqueado(claveCorreo)) {
+      await _auditar(_recortar(email), '/api/reservas', 'POST', 'BLOQUEADO_429', ip);
+      return _jsonResponse({
+        'error': 'Ya registraste varias reservas en poco tiempo. Espera un rato o '
+            'escríbenos por WhatsApp para ayudarte.'
+      }, status: 429);
+    }
+    limitadorReservas.registrarFallo('ip|$ip');
+    limitadorReservas.registrarFallo(claveCorreo);
 
     // Soporta lista 'items' o un único 'repuestoId' enviado desde reserva_dialog.dart
     List<Map<String, dynamic>> items = [];
@@ -2677,7 +2696,9 @@ void main(List<String> args) async {
       .addHandler(handler);
 
   final port = int.tryParse(db.env['PORT'] ?? '8080') ?? 8080;
-  final server = await io.serve(pipeline, InternetAddress.anyIPv4, port);
+  // En producción BIND_HOST=127.0.0.1: solo Nginx puede hablar con el servidor.
+  final host = db.env['BIND_HOST'] ?? InternetAddress.anyIPv4.address;
+  final server = await io.serve(pipeline, host, port);
   print(
       '🚀 Servidor Backend Unificado Maykel Repuestos 2 (PostgreSQL) corriendo en http://${server.address.host}:${server.port}');
 }

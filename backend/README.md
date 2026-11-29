@@ -160,6 +160,8 @@ código repetido → `<código>-<id>`. El precio se guarda como referencia inter
 ```bash
 dart test test/unit_test.dart   # unitarias (JWT, bcrypt, PDF): no necesitan servidor
 dart test test/api_test.dart    # integración: requiere el servidor corriendo en :8080
+# (el servidor de prueba debe iniciarse con RESERVAS_POR_HORA=100: por defecto
+#  acepta 5 reservas por hora por IP y por correo, y la prueba crea varias)
 ```
 
 Si cambiaste las claves demo, define `TEST_ADMIN_USER` y `TEST_ADMIN_PASS`.

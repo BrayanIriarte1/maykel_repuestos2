@@ -9,6 +9,7 @@ import '../models.dart';
 import '../utils/carrito.dart';
 import '../widgets/admin_login_dialog.dart';
 import '../widgets/carrusel_productos.dart';
+import '../widgets/catalogo_tecnico.dart';
 import '../widgets/cinta_marcas.dart';
 import '../widgets/diseno.dart';
 import '../widgets/efectos.dart';
@@ -47,6 +48,12 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _cargandoCat = false;
   String? _errorCat;
   static const _porPagina = 12;
+  final _resultadosKey = GlobalKey();
+
+  /// Cambia con cada búsqueda nueva: los resultados entran con una animación
+  /// escalonada (el refresco silencioso no la repite).
+  int _generacion = 0;
+  bool _vistaLista = false;
 
   String _busqueda = '';
   String? _marca;
@@ -231,8 +238,9 @@ class _HomeScreenState extends State<HomeScreen> {
           _totalGeneral = r.total;
         }
         _cargandoCat = false;
+        _generacion++;
       });
-      if (scroll) _scrollA(_catalogoKey);
+      if (scroll) _scrollA(_resultadosKey);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1489,6 +1497,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final totalPaginas = (_total / _porPagina).ceil().clamp(1, 9999);
     final desde = _total == 0 ? 0 : (_pagina - 1) * _porPagina + 1;
     final hasta = ((_pagina - 1) * _porPagina + _items.length).clamp(0, _total);
+    final primeraCarga = _cargandoCat && _items.isEmpty;
+    final recargando = _cargandoCat && _items.isNotEmpty;
+
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -1498,132 +1509,145 @@ class _HomeScreenState extends State<HomeScreen> {
             colors: [AppColors.paper, Color(0xFFE9E3D6)]),
       ),
       padding: EdgeInsets.symmetric(
-          horizontal: _padX(esAngosto), vertical: esAngosto ? 40 : 90),
+          horizontal: esAngosto ? 12 : _padX(esAngosto), vertical: esAngosto ? 28 : 80),
       child: Centrado(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TituloSeccion(
-                kicker: SiteContent.actual.catalogoKicker,
-                titulo: SiteContent.actual.catalogoTitulo),
-            const SizedBox(height: 32),
-            _buildPanelBusqueda(esAngosto),
-            const SizedBox(height: 26),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: 8,
-              spacing: 16,
-              children: [
-                if (!_cargandoCat && _errorCat == null)
-                  Text(
-                      _total == 0
-                          ? 'Sin resultados'
-                          : 'Mostrando $desde–$hasta de $_total repuesto${_total == 1 ? '' : 's'}',
-                      style: const TextStyle(
-                          color: AppColors.char, fontSize: 16, fontWeight: FontWeight.w800))
-                else
-                  const SizedBox.shrink(),
-                _indicadorInventario(),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (_cargandoCat)
-              const Center(
-                  child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 60),
-                child: CircularProgressIndicator(),
-              ))
-            else if (_errorCat != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 30),
-                child: Text('No se pudo cargar el catálogo: $_errorCat',
-                    style: const TextStyle(color: AppColors.bad)),
-              )
-            else if (_items.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24),
-                decoration: BoxDecoration(
-                    color: Colors.white, borderRadius: BorderRadius.circular(22)),
-                child: Column(
-                  children: [
-                    const InsigniaIcono(icono: Icons.search_off, tam: 72),
-                    const SizedBox(height: 18),
-                    const Text('No existen repuestos disponibles para esta configuración.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.char, fontSize: 18, fontWeight: FontWeight.w800)),
-                    if (_sugerencias.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      const Text('¿Quisiste decir…?',
-                          style: TextStyle(color: AppColors.steel, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          for (final s in _sugerencias)
-                            ActionChip(
-                              avatar: const Icon(Icons.search, size: 16, color: AppColors.red),
-                              label: Text(s),
-                              onPressed: () {
-                                _busquedaCtrl.text = s;
-                                _busqueda = s;
-                                _buscarCatalogo();
-                              },
+            _cabeceraCatalogo(esAngosto),
+            SizedBox(key: _resultadosKey, height: esAngosto ? 22 : 34),
+            // ---------- Barra de resultados ----------
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: esAngosto ? 6 : 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      layoutBuilder: (actual, previos) => Stack(
+                          alignment: Alignment.centerLeft, children: [...previos, if (actual != null) actual]),
+                      child: _errorCat != null || primeraCarga
+                          ? const SizedBox(height: 44, key: ValueKey('vacio'))
+                          : Column(
+                              key: ValueKey('$_total|$_pagina'),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text.rich(
+                                  TextSpan(children: [
+                                    TextSpan(
+                                        text: _total == 0 ? 'Sin resultados' : milesCL(_total),
+                                        style: TextStyle(
+                                            fontSize: esAngosto ? 20 : 24,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppColors.char)),
+                                    if (_total > 0)
+                                      TextSpan(
+                                          text: _total == 1 ? '  repuesto' : '  repuestos',
+                                          style: const TextStyle(
+                                              fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.steel)),
+                                  ]),
+                                ),
+                                if (_total > 0)
+                                  Text(
+                                      'Mostrando $desde–$hasta · página $_pagina de ${milesCL(totalPaginas)}',
+                                      style: const TextStyle(color: AppColors.steel, fontSize: 12.5)),
+                              ],
                             ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: _solicitarReservaEspecial,
-                      icon: const LogoWhatsapp(size: 24),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF25D366),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                      ),
-                      label: const Text('Solicitar reserva especial de este repuesto'),
                     ),
-                  ],
+                  ),
+                  SelectorVista(
+                    lista: _vistaLista,
+                    onCambio: (v) => setState(() {
+                      _vistaLista = v;
+                      _generacion++;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Barra fina de progreso: los resultados anteriores siguen a la vista.
+            SizedBox(
+              height: 3,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 200),
+                opacity: recargando ? 1 : 0,
+                child: const LinearProgressIndicator(
+                  color: AppColors.red,
+                  backgroundColor: Colors.transparent,
+                  borderRadius: BorderRadius.all(Radius.circular(3)),
                 ),
-              )
-            else ...[
-              LayoutBuilder(builder: (context, c) {
-                final cols = esAngosto ? 1 : (c.maxWidth / 270).floor().clamp(2, 6);
-                const gap = 20.0;
-                final w = (c.maxWidth - gap * (cols - 1)) / cols;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: _items
-                      .map((p) => SizedBox(
+              ),
+            ),
+            const SizedBox(height: 14),
+            LayoutBuilder(builder: (context, c) {
+              final cols = c.maxWidth < 330
+                  ? 1
+                  : esAngosto
+                      ? 2
+                      : (c.maxWidth / 270).floor().clamp(2, 6);
+              final gap = esAngosto ? 12.0 : 22.0;
+              final w = (c.maxWidth - gap * (cols - 1)) / cols;
+              final compacta = w < 230;
+
+              if (primeraCarga || (_cargandoCat && _generacion == 0)) {
+                return EsqueletoCatalogo(
+                    columnas: cols, anchoTarjeta: w, espacio: gap, lista: _vistaLista);
+              }
+              if (_errorCat != null) return _estadoErrorCatalogo();
+              if (_items.isEmpty) return _estadoVacioCatalogo();
+
+              final Widget resultados = _vistaLista
+                  ? Column(children: [
+                      for (var i = 0; i < _items.length; i++)
+                        AparicionEscalonada(
+                          key: ValueKey('l$_generacion-${_items[i].id}'),
+                          indice: i,
+                          child: FilaRepuesto(
+                            producto: _items[i],
+                            compacta: esAngosto,
+                            onReservar: () => _abrirReserva(_items[i]),
+                            onMeInteresa: () => _meInteresa(_items[i]),
+                          ),
+                        ),
+                    ])
+                  : Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (var i = 0; i < _items.length; i++)
+                          SizedBox(
+                            key: ValueKey('g$_generacion-${_items[i].id}'),
                             width: w,
-                            child: ProductCard(
-                              producto: p,
-                              onReservar: () => _abrirReserva(p),
-                              onMeInteresa: () => _meInteresa(p),
+                            child: AparicionEscalonada(
+                              indice: i,
+                              child: ProductCard(
+                                producto: _items[i],
+                                compacta: compacta,
+                                onReservar: () => _abrirReserva(_items[i]),
+                                onMeInteresa: () => _meInteresa(_items[i]),
+                              ),
                             ),
-                          ))
-                      .toList(),
-                );
-              }),
+                          ),
+                      ],
+                    );
+              return IgnorePointer(
+                ignoring: recargando,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 220),
+                  opacity: recargando ? 0.45 : 1,
+                  child: resultados,
+                ),
+              );
+            }),
+            if (!primeraCarga && _errorCat == null && _items.isNotEmpty) ...[
               const SizedBox(height: 40),
               Paginador(
                 pagina: _pagina,
                 total: totalPaginas,
                 onPagina: (p) => _buscarCatalogo(pagina: p, scroll: true),
               ),
-              if (totalPaginas > 1) ...[
-                const SizedBox(height: 10),
-                Center(
-                  child: Text('Página $_pagina de $totalPaginas',
-                      style: const TextStyle(color: AppColors.steel, fontSize: 13)),
-                ),
-              ],
             ],
           ],
         ),
@@ -1631,200 +1655,308 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Panel de búsqueda: un solo bloque ordenado en 3 pasos (buscar, afinar, ver lo activo).
-  Widget _buildPanelBusqueda(bool esAngosto) {
+  /// Panel oscuro tipo «plano técnico»: título, indicadores, buscador,
+  /// categorías y filtros por vehículo.
+  Widget _cabeceraCatalogo(bool esAngosto) {
+    final c = SiteContent.actual;
+    final e = _estadoInv;
+    final hace = e == null ? '—' : EstadoInventario.textoHace(e.haceSegundos);
+    final datos = <Widget>[
+      DatoCatalogo(
+        icono: Icons.inventory_2_outlined,
+        valor: milesCL(e?.total ?? _totalGeneral),
+        etiqueta: 'repuestos en catálogo',
+        compacto: esAngosto,
+      ),
+      DatoCatalogo(
+        icono: Icons.check_circle_outline_rounded,
+        valor: milesCL(e?.disponibles ?? 0),
+        etiqueta: 'con stock ahora',
+        acento: const Color(0xFF3DDC84),
+        compacto: esAngosto,
+      ),
+      Tooltip(
+        message: 'Actualizar ahora',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _refrescando ? null : () => _refrescarSilencioso(avisar: true),
+          child: DatoCatalogo(
+            icono: Icons.sync,
+            valor: hace.isEmpty ? hace : hace[0].toUpperCase() + hace.substring(1),
+            etiqueta: _refrescando ? 'actualizando…' : 'sincronizado con el local',
+            acento: (e?.desactualizado ?? false) ? const Color(0xFFFFC14D) : const Color(0xFF3DDC84),
+            pulso: true,
+            compacto: esAngosto,
+          ),
+        ),
+      ),
+    ];
+
+    final titulo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 22, height: 2, color: AppColors.red),
+          const SizedBox(width: 10),
+          Text(c.catalogoKicker.toUpperCase(),
+              style: const TextStyle(
+                  color: Color(0xFFFF8A92), fontWeight: FontWeight.w800, fontSize: 12.5, letterSpacing: 2.4)),
+        ]),
+        const SizedBox(height: 10),
+        Text(c.catalogoTitulo,
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: esAngosto ? 27 : 40,
+                height: 1.1,
+                fontWeight: FontWeight.w900)),
+        const SizedBox(height: 10),
+        Text(
+          'Busca por nombre, código o vehículo. El stock se sincroniza con el local cada 30 minutos.',
+          style: TextStyle(color: Colors.white.withValues(alpha: 0.62), fontSize: esAngosto ? 13.5 : 15, height: 1.45),
+        ),
+      ],
+    );
+
     final hayFiltros = _marca != null ||
         _modelo != null ||
         _categoria != null ||
         _soloDisponibles ||
         _busqueda.trim().isNotEmpty;
-    final populares = _categoriasConteo.take(10).toList();
 
-    Widget paso(int n, String texto) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(children: [
-            Container(
-              width: 24,
-              height: 24,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(color: AppColors.red, shape: BoxShape.circle),
-              child: Text('$n',
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900)),
+    return FondoPlanoTecnico(
+      radio: BorderRadius.circular(esAngosto ? 22 : 30),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(esAngosto ? 18 : 44, esAngosto ? 24 : 42, esAngosto ? 18 : 44, esAngosto ? 20 : 36),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Con espacio, los tres indicadores van en una fila a la derecha del
+            // título; si no, debajo.
+            LayoutBuilder(
+              builder: (_, c) => c.maxWidth >= 1080
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Expanded(child: titulo),
+                      const SizedBox(width: 30),
+                      for (var i = 0; i < datos.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        datos[i],
+                      ],
+                    ])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      titulo,
+                      SizedBox(height: esAngosto ? 18 : 22),
+                      if (esAngosto)
+                        IntrinsicHeight(
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            for (var i = 0; i < datos.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 8),
+                              Expanded(child: datos[i]),
+                            ],
+                          ]),
+                        )
+                      else
+                        Wrap(spacing: 10, runSpacing: 8, children: datos),
+                    ]),
             ),
-            const SizedBox(width: 10),
-            Text(texto,
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.char, fontSize: 14.5)),
-          ]),
-        );
-
-    return Container(
-      padding: EdgeInsets.all(esAngosto ? 18 : 32),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 30, offset: Offset(0, 14))],
+            SizedBox(height: esAngosto ? 20 : 30),
+            BuscadorTecnico(
+              controller: _busquedaCtrl,
+              buscando: _cargandoCat && _busqueda.trim().isNotEmpty,
+              compacto: esAngosto,
+              onChanged: (v) {
+                _busqueda = v;
+                _debounce?.cancel();
+                _debounce = Timer(const Duration(milliseconds: 320), _buscarCatalogo);
+              },
+              onLimpiar: () {
+                _busquedaCtrl.clear();
+                _busqueda = '';
+                _buscarCatalogo();
+              },
+            ),
+            if (_categoriasConteo.isNotEmpty) ...[
+              SizedBox(height: esAngosto ? 16 : 22),
+              CintaCategorias(
+                categorias: _categoriasConteo.take(16).toList(),
+                seleccionada: _categoria,
+                onSeleccion: (v) => _filtrar(() => _categoria = v),
+              ),
+            ],
+            SizedBox(height: esAngosto ? 18 : 24),
+            Row(children: [
+              const Icon(Icons.tune_rounded, size: 16, color: Color(0xFFFF8A92)),
+              const SizedBox(width: 8),
+              Text('AFINA POR TU VEHÍCULO',
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.6)),
+              const SizedBox(width: 12),
+              Expanded(child: Container(height: 1, color: Colors.white.withValues(alpha: 0.08))),
+            ]),
+            const SizedBox(height: 14),
+            _buildFiltros(esAngosto),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topLeft,
+              child: !hayFiltros
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (_busqueda.trim().isNotEmpty)
+                            _chipActivo('"${_busqueda.trim()}"', Icons.search_rounded, () {
+                              _busquedaCtrl.clear();
+                              _busqueda = '';
+                              _buscarCatalogo();
+                            }),
+                          if (_marca != null)
+                            _chipActivo(_marca!, Icons.directions_car_outlined, () => _filtrar(() {
+                                  _marca = null;
+                                  _modelo = null;
+                                  _modelos = [];
+                                }, recargarFiltros: true)),
+                          if (_modelo != null)
+                            _chipActivo(_modelo!, Icons.badge_outlined, () => _filtrar(() => _modelo = null)),
+                          if (_categoria != null)
+                            _chipActivo(_categoria!, iconoCategoria(_categoria!),
+                                () => _filtrar(() => _categoria = null)),
+                          if (_soloDisponibles)
+                            _chipActivo('Solo con stock', Icons.inventory_2_outlined,
+                                () => _filtrar(() => _soloDisponibles = false)),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(foregroundColor: Colors.white),
+                            onPressed: () {
+                              _busquedaCtrl.clear();
+                              _busqueda = '';
+                              _filtrar(() {
+                                _marca = null;
+                                _modelo = null;
+                                _categoria = null;
+                                _soloDisponibles = false;
+                                _modelos = [];
+                              }, recargarFiltros: true);
+                            },
+                            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                            label: const Text('Limpiar todo'),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          paso(1, 'Busca por nombre, código OEM o SKU'),
-          TextField(
-            controller: _busquedaCtrl,
-            style: const TextStyle(fontSize: 17),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search, color: AppColors.red, size: 26),
-              suffixIcon: _busquedaCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close),
+    );
+  }
+
+  Widget _chipActivo(String texto, IconData icono, VoidCallback onQuitar) => Container(
+        padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: AppColors.red.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.red.withValues(alpha: 0.6)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icono, size: 14, color: const Color(0xFFFF8A92)),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: Text(texto,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+          const SizedBox(width: 4),
+          InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onQuitar,
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+            ),
+          ),
+        ]),
+      );
+
+  Widget _estadoErrorCatalogo() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(28),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
+        child: Column(children: [
+          const Icon(Icons.wifi_off_rounded, size: 42, color: AppColors.bad),
+          const SizedBox(height: 12),
+          const Text('No se pudo cargar el catálogo.',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: AppColors.char)),
+          const SizedBox(height: 4),
+          const Text('Revisa tu conexión e inténtalo de nuevo.', style: TextStyle(color: AppColors.steel)),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () => _buscarCatalogo(pagina: _pagina),
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Reintentar'),
+          ),
+        ]),
+      );
+
+  Widget _estadoVacioCatalogo() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
+        child: Column(
+          children: [
+            const InsigniaIcono(icono: Icons.search_off, tam: 72),
+            const SizedBox(height: 18),
+            const Text('No encontramos repuestos con esos filtros.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.char, fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            const Text('Prueba con otra palabra o quita algún filtro. También podemos conseguirlo por ti.',
+                textAlign: TextAlign.center, style: TextStyle(color: AppColors.steel)),
+            if (_sugerencias.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text('¿Quisiste decir…?',
+                  style: TextStyle(color: AppColors.steel, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final s in _sugerencias)
+                    ActionChip(
+                      avatar: const Icon(Icons.search, size: 16, color: AppColors.red),
+                      label: Text(s),
                       onPressed: () {
-                        _busquedaCtrl.clear();
-                        _busqueda = '';
+                        _busquedaCtrl.text = s;
+                        _busqueda = s;
                         _buscarCatalogo();
                       },
                     ),
-              hintText: SiteContent.actual.catalogoBusquedaHint,
-              filled: true,
-              fillColor: AppColors.paper,
-              contentPadding: const EdgeInsets.symmetric(vertical: 20),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(40),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(40),
-                borderSide: const BorderSide(color: AppColors.red, width: 2),
-              ),
-            ),
-            onChanged: (v) {
-              _busqueda = v;
-              _debounce?.cancel();
-              _debounce = Timer(const Duration(milliseconds: 350), _buscarCatalogo);
-              setState(() {});
-            },
-          ),
-          const SizedBox(height: 26),
-          paso(2, 'Afina por vehículo y categoría'),
-          if (populares.isNotEmpty) ...[
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final c in populares)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: ChoiceChip(
-                        avatar: Icon(iconoCategoria(c.$1),
-                            size: 18, color: _categoria == c.$1 ? Colors.white : AppColors.red),
-                        label: Text('${c.$1} · ${c.$2}'),
-                        selected: _categoria == c.$1,
-                        showCheckmark: false,
-                        selectedColor: AppColors.red,
-                        backgroundColor: AppColors.paper,
-                        side: BorderSide.none,
-                        labelStyle: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: _categoria == c.$1 ? Colors.white : AppColors.char),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                        onSelected: (v) => _filtrar(() => _categoria = v ? c.$1 : null),
-                      ),
-                    ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-          ],
-          _buildFiltros(esAngosto),
-          if (hayFiltros) ...[
-            const SizedBox(height: 22),
-            paso(3, 'Filtros activos'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (_busqueda.trim().isNotEmpty)
-                  _chipActivo('Texto: "${_busqueda.trim()}"', () {
-                    _busquedaCtrl.clear();
-                    _busqueda = '';
-                    _buscarCatalogo();
-                  }),
-                if (_marca != null)
-                  _chipActivo(_marca!, () => _filtrar(() {
-                        _marca = null;
-                        _modelo = null;
-                        _modelos = [];
-                      }, recargarFiltros: true)),
-                if (_modelo != null) _chipActivo(_modelo!, () => _filtrar(() => _modelo = null)),
-                if (_categoria != null)
-                  _chipActivo(_categoria!, () => _filtrar(() => _categoria = null)),
-                if (_soloDisponibles)
-                  _chipActivo('Solo con stock', () => _filtrar(() => _soloDisponibles = false)),
-                TextButton.icon(
-                  onPressed: () {
-                    _busquedaCtrl.clear();
-                    _busqueda = '';
-                    _filtrar(() {
-                      _marca = null;
-                      _modelo = null;
-                      _categoria = null;
-                      _soloDisponibles = false;
-                      _modelos = [];
-                    }, recargarFiltros: true);
-                  },
-                  icon: const Icon(Icons.restart_alt, size: 18),
-                  label: const Text('Limpiar todo'),
-                ),
-              ],
+            ],
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: _solicitarReservaEspecial,
+              icon: const LogoWhatsapp(size: 24),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF25D366),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              ),
+              label: const Text('Solicitar reserva especial de este repuesto'),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _chipActivo(String texto, VoidCallback onQuitar) => InputChip(
-        label: Text(texto, style: const TextStyle(fontWeight: FontWeight.w700)),
-        onDeleted: onQuitar,
-        deleteIconColor: AppColors.red,
-        backgroundColor: AppColors.red.withValues(alpha: 0.08),
-        side: BorderSide(color: AppColors.red.withValues(alpha: 0.4)),
+        ),
       );
-
-  Widget _indicadorInventario() {
-    final e = _estadoInv;
-    final alerta = e?.desactualizado ?? false;
-    final color = e == null ? AppColors.steel : (alerta ? AppColors.warn : AppColors.ok);
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        Text(
-          e == null
-              ? 'Consultando inventario…'
-              : 'Inventario actualizado ${EstadoInventario.textoHace(e.haceSegundos)} · '
-                  '${e.disponibles} disponibles de ${e.total}',
-          style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w600),
-        ),
-        InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: _refrescando ? null : () => _refrescarSilencioso(avisar: true),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: _refrescando
-                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh, size: 17, color: AppColors.steel),
-          ),
-        ),
-      ],
-    );
-  }
 
   Widget _desplegable({
     required String etiqueta,
@@ -1837,16 +1969,26 @@ class _HomeScreenState extends State<HomeScreen> {
       key: ValueKey('$etiqueta|$valor'),
       initialValue: valor,
       isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.red),
+      dropdownColor: const Color(0xFF232327),
+      borderRadius: BorderRadius.circular(14),
+      menuMaxHeight: 380,
+      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Color(0xFFFF8A92)),
       decoration: InputDecoration(
         labelText: etiqueta,
-        prefixIcon: Icon(icono, color: AppColors.red, size: 22),
+        labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+        floatingLabelStyle: const TextStyle(color: Color(0xFFFF8A92), fontWeight: FontWeight.w700),
+        prefixIcon: Icon(icono, color: const Color(0xFFFF8A92), size: 21),
         filled: true,
-        fillColor: AppColors.paper,
+        fillColor: Colors.white.withValues(alpha: 0.07),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -1897,42 +2039,60 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       onChanged: (v) => _filtrar(() => _categoria = v),
     );
-    final stock = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      decoration: BoxDecoration(
-        color: _soloDisponibles ? AppColors.red.withValues(alpha: 0.08) : AppColors.paper,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.inventory_2_outlined, color: AppColors.red, size: 22),
-        const SizedBox(width: 10),
-        const Text('Solo con stock', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(width: 6),
-        Switch(
-          value: _soloDisponibles,
-          activeThumbColor: AppColors.red,
-          onChanged: (v) => _filtrar(() => _soloDisponibles = v),
+    final stock = InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _filtrar(() => _soloDisponibles = !_soloDisponibles),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: 56,
+        padding: const EdgeInsets.only(left: 14, right: 6),
+        decoration: BoxDecoration(
+          color: _soloDisponibles
+              ? const Color(0xFF3DDC84).withValues(alpha: 0.14)
+              : Colors.white.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: _soloDisponibles
+                  ? const Color(0xFF3DDC84).withValues(alpha: 0.5)
+                  : Colors.white.withValues(alpha: 0.12)),
         ),
-      ]),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.inventory_2_outlined,
+              color: _soloDisponibles ? const Color(0xFF3DDC84) : const Color(0xFFFF8A92), size: 21),
+          const SizedBox(width: 10),
+          const Text('Solo con stock',
+              style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+          const SizedBox(width: 4),
+          Switch(
+            value: _soloDisponibles,
+            activeThumbColor: Colors.white,
+            activeTrackColor: const Color(0xFF2EB872),
+            inactiveThumbColor: Colors.white70,
+            inactiveTrackColor: Colors.white.withValues(alpha: 0.12),
+            trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+            onChanged: (v) => _filtrar(() => _soloDisponibles = v),
+          ),
+        ]),
+      ),
     );
     if (esAngosto) {
       return Column(children: [
         marca,
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         modelo,
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         categoria,
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Align(alignment: Alignment.centerLeft, child: stock),
       ]);
     }
     return Row(children: [
       Expanded(child: marca),
-      const SizedBox(width: 14),
+      const SizedBox(width: 12),
       Expanded(child: modelo),
-      const SizedBox(width: 14),
+      const SizedBox(width: 12),
       Expanded(child: categoria),
-      const SizedBox(width: 14),
+      const SizedBox(width: 12),
       stock,
     ]);
   }

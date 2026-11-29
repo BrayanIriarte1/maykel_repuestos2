@@ -1496,7 +1496,11 @@ void main(List<String> args) async {
         LOWER(r.estado) AS estado,
         COALESCE(json_agg(json_build_object(
           'sku', p.codigo_interno, 'nombre', p.nombre, 'cantidad', rd.cantidad
-        ) ORDER BY rd.id) FILTER (WHERE rd.id IS NOT NULL), '[]'::json) AS items
+        ) ORDER BY rd.id) FILTER (WHERE rd.id IS NOT NULL), '[]'::json) AS items,
+        r.archivada,
+        r.archivada_en,
+        COALESCE(r.archivada_por, '') AS archivada_por,
+        r.actualizado_en
       FROM reservas r
       LEFT JOIN reserva_detalles rd ON r.id = rd.reserva_id
       LEFT JOIN productos p ON rd.producto_id = p.id
@@ -1520,10 +1524,65 @@ void main(List<String> args) async {
               'nota': r[9],
               'estado': r[10],
               'items': r[11] is String ? jsonDecode(r[11] as String) : r[11],
+              'archivada': r[12] == true,
+              'archivadaEn': (r[13] as DateTime?)?.toIso8601String(),
+              'archivadaPor': r[14],
+              'actualizado': (r[15] as DateTime?)?.toIso8601String(),
             })
         .toList();
 
     return _jsonResponse(lista);
+  });
+
+  // Quita del tablero las reservas terminadas (entregadas o rechazadas). No se
+  // borran: quedan en el historial y se pueden devolver al tablero.
+  router.post('/api/admin/reservas/archivar', (Request req) async {
+    final body = await _leerJsonBody(req);
+    final estado = body?['estado']?.toString().toLowerCase();
+    final folios = (body?['folios'] as List?)?.map((e) => e.toString()).toList();
+    if (estado == null && (folios == null || folios.isEmpty)) {
+      return _errorResponse('Indica el estado o las reservas a archivar.');
+    }
+    if (estado != null && estado != 'entregada' && estado != 'rechazada') {
+      return _errorResponse('Solo se archivan reservas entregadas o rechazadas.');
+    }
+    final usuario = (req.context['adminSesion'] as Map<String, dynamic>?)?['usuario']?.toString();
+    final r = await db.conn.execute(
+      Sql.named('''
+        UPDATE reservas
+        SET archivada = TRUE, archivada_en = CURRENT_TIMESTAMP, archivada_por = @u
+        WHERE archivada = FALSE
+          AND LOWER(estado) IN ('entregada', 'rechazada')
+          AND (@estado::text IS NULL OR LOWER(estado) = @estado::text)
+          AND (@todos OR folio = ANY(@folios::text[]))
+        RETURNING folio
+      '''),
+      parameters: {
+        'u': usuario,
+        'estado': estado,
+        'todos': folios == null || folios.isEmpty,
+        'folios': folios ?? <String>[],
+      },
+    );
+    await _auditar(usuario, '/api/admin/reservas/archivar', 'POST',
+        'ARCHIVADAS_${r.length}${estado == null ? '' : '_${estado.toUpperCase()}'}', _ipDe(req));
+    return _jsonResponse({'ok': true, 'archivadas': r.length});
+  });
+
+  // Devuelve una reserva del historial al tablero.
+  router.post('/api/admin/reservas/<id>/restaurar', (Request req, String id) async {
+    final r = await db.conn.execute(
+      Sql.named('''
+        UPDATE reservas SET archivada = FALSE, archivada_en = NULL, archivada_por = NULL
+        WHERE folio = @id OR id::text = @id
+        RETURNING folio
+      '''),
+      parameters: {'id': id},
+    );
+    if (r.isEmpty) return _errorResponse('Reserva no encontrada', status: 404);
+    final usuario = (req.context['adminSesion'] as Map<String, dynamic>?)?['usuario']?.toString();
+    await _auditar(usuario, '/api/admin/reservas/$id/restaurar', 'POST', 'RESTAURADA', _ipDe(req));
+    return _jsonResponse({'ok': true});
   });
 
   // Estados que retienen stock: confirmada (apartado) y entregada (vendido).
@@ -1578,7 +1637,10 @@ void main(List<String> args) async {
       await tx.execute(
         Sql.named('''
           UPDATE reservas
-          SET estado = @estado, stock_descontado = @ret, actualizado_en = CURRENT_TIMESTAMP
+          SET estado = @estado, stock_descontado = @ret, actualizado_en = CURRENT_TIMESTAMP,
+              archivada = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada ELSE FALSE END,
+              archivada_en = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada_en ELSE NULL END,
+              archivada_por = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada_por ELSE NULL END
           WHERE id = @rid
         '''),
         parameters: {'estado': estado, 'ret': retiene, 'rid': reservaId},

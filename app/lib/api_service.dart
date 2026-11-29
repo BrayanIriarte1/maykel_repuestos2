@@ -407,6 +407,34 @@ class ApiService {
         .toList();
   }
 
+  /// Quita del tablero las reservas terminadas de un estado (entregada o
+  /// rechazada). Quedan en el historial. Devuelve cuántas se archivaron.
+  Future<int> archivarReservas({String? estado, List<String>? folios}) async {
+    final resp = await http.post(
+      _uri('/api/admin/reservas/archivar'),
+      headers: _headers(admin: true, json: true),
+      body: jsonEncode({
+        if (estado != null) 'estado': estado,
+        if (folios != null) 'folios': folios,
+      }),
+    );
+    if (resp.statusCode != 200) {
+      throw ApiException(_mensajeError(resp) ?? 'No se pudieron archivar las reservas.');
+    }
+    return ((jsonDecode(resp.body) as Map)['archivadas'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Devuelve una reserva del historial al tablero.
+  Future<void> restaurarReserva(String id) async {
+    final resp = await http.post(
+      _uri('/api/admin/reservas/$id/restaurar'),
+      headers: _headers(admin: true, json: true),
+    );
+    if (resp.statusCode != 200) {
+      throw ApiException(_mensajeError(resp) ?? 'No se pudo restaurar la reserva.');
+    }
+  }
+
   // ---------- Admin: ventas ----------
 
   Future<Venta> registrarVenta({

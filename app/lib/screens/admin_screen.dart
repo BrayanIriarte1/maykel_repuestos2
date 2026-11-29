@@ -1769,7 +1769,46 @@ class _AdminScreenState extends State<AdminScreen> {
       onCambiarEstado: _cambiarEstadoReserva,
       onPdf: _descargarPdfReservas,
       onRefrescar: _cargarResumen,
+      onArchivar: _archivarReservas,
+      onRestaurar: _restaurarReserva,
     );
+  }
+
+  /// Quita del tablero las entregadas o rechazadas (quedan en el historial).
+  Future<void> _archivarReservas(String estado) async {
+    try {
+      final n = await ApiService.instance.archivarReservas(estado: estado);
+      await _cargarResumen();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(n == 0
+            ? 'No había reservas para limpiar.'
+            : '$n reserva${n == 1 ? '' : 's'} movida${n == 1 ? '' : 's'} al historial.'),
+      ));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: AppColors.bad),
+        );
+      }
+    }
+  }
+
+  Future<void> _restaurarReserva(Reserva r) async {
+    try {
+      await ApiService.instance.restaurarReserva(r.id);
+      await _cargarResumen();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reserva ${r.id} de vuelta en el tablero.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: AppColors.bad),
+        );
+      }
+    }
   }
 
   /// Cambia el estado de una reserva y refresca todo: confirmar/entregar descuenta stock,

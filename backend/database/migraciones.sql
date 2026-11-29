@@ -99,3 +99,10 @@ CREATE TABLE IF NOT EXISTS recuperaciones_clave (
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_recuperaciones_usuario ON recuperaciones_clave (usuario_id);
+
+-- Reservas archivadas: se quitan del tablero del panel pero nunca se borran
+-- (quedan en el historial con quién y cuándo las archivó).
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS archivada BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS archivada_en TIMESTAMP;
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS archivada_por VARCHAR(60);
+CREATE INDEX IF NOT EXISTS idx_reservas_archivada ON reservas (archivada);

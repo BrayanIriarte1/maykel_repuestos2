@@ -106,7 +106,15 @@ class Reserva {
   final String telefono;
   final String email;
   final String nota;
-  final String estado; // pendiente | confirmada | entregada
+  final String estado; // pendiente | confirmada | entregada | rechazada
+
+  /// Quitada del tablero (entregada o rechazada); sigue en el historial.
+  final bool archivada;
+  final String? archivadaEn;
+  final String archivadaPor;
+
+  /// Último cambio de estado (para el historial).
+  final String? actualizado;
   final List<({String sku, String nombre, int cantidad})> items;
 
   Reserva({
@@ -123,6 +131,10 @@ class Reserva {
     required this.estado,
     this.items = const [],
     this.pdfBase64,
+    this.archivada = false,
+    this.archivadaEn,
+    this.archivadaPor = '',
+    this.actualizado,
   });
 
   /// Comprobante PDF generado por el backend (solo viene al crear la reserva).
@@ -142,6 +154,10 @@ class Reserva {
       email: json['email'] as String? ?? '',
       nota: json['nota'] as String? ?? '',
       estado: json['estado'] as String? ?? 'pendiente',
+      archivada: json['archivada'] as bool? ?? false,
+      archivadaEn: json['archivadaEn'] as String?,
+      archivadaPor: json['archivadaPor'] as String? ?? '',
+      actualizado: json['actualizado'] as String?,
       items: (json['items'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((e) => (

@@ -121,6 +121,12 @@ class ReservasPanel extends StatefulWidget {
   final VoidCallback onPdf;
   final Future<void> Function() onRefrescar;
 
+  /// Quita del tablero todas las reservas de un estado terminado (quedan en el historial).
+  final Future<void> Function(String estado) onArchivar;
+
+  /// Devuelve una reserva del historial al tablero.
+  final Future<void> Function(Reserva) onRestaurar;
+
   const ReservasPanel({
     super.key,
     required this.reservas,
@@ -128,6 +134,8 @@ class ReservasPanel extends StatefulWidget {
     required this.onCambiarEstado,
     required this.onPdf,
     required this.onRefrescar,
+    required this.onArchivar,
+    required this.onRestaurar,
   });
 
   @override
@@ -143,6 +151,9 @@ class _ReservasPanelState extends State<ReservasPanel> {
   final Set<String> _ocupadas = {};
   final _buscador = TextEditingController();
   bool _refrescando = false;
+  bool _historial = false;
+  String _filtroHistorial = ''; // '' | entregada | rechazada
+  final Set<String> _limpiando = {};
 
   @override
   void dispose() {
@@ -245,8 +256,63 @@ class _ReservasPanelState extends State<ReservasPanel> {
 
   void _seleccionar(String clave, String actual) => setState(() {
         _filtro = actual == clave ? '' : clave;
+        _historial = false;
         _reiniciarLimites();
       });
+
+  /// Botón basurero de las columnas Entregada y Rechazada.
+  Future<void> _limpiarColumna(String estado, int cantidad) async {
+    final est = _estadoDe(estado);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        icon: InsigniaIcono(
+          icono: Icons.delete_sweep_outlined,
+          tam: 58,
+          colores: [est.color, _oscuro(est.color)],
+        ),
+        title: Text('Limpiar «${est.etiqueta}»',
+            textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Text(
+            '${cantidad == 1 ? 'Se quitará 1 reserva' : 'Se quitarán $cantidad reservas'} del tablero. '
+            'No se borran: quedan en «Historial», siguen contando en Analítica y en el PDF, '
+            'y puedes devolverlas al tablero cuando quieras.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.steel, height: 1.4),
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: est.color),
+            onPressed: () => Navigator.pop(c, true),
+            icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+            label: const Text('Limpiar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _limpiando.add(estado));
+    try {
+      await widget.onArchivar(estado);
+    } finally {
+      if (mounted) setState(() => _limpiando.remove(estado));
+    }
+  }
+
+  Future<void> _restaurar(Reserva r) async {
+    setState(() => _ocupadas.add(r.id));
+    try {
+      await widget.onRestaurar(r);
+    } finally {
+      if (mounted) setState(() => _ocupadas.remove(r.id));
+    }
+  }
 
   Widget _tarjeta(Reserva r, {required bool mostrarEstado}) => _TarjetaReserva(
         reserva: r,
@@ -259,9 +325,12 @@ class _ReservasPanelState extends State<ReservasPanel> {
 
   @override
   Widget build(BuildContext context) {
+    // El tablero muestra solo las activas; las archivadas viven en «Historial».
+    final activas = widget.reservas.where((r) => !r.archivada).toList();
+    final archivadas = widget.reservas.where((r) => r.archivada).toList();
     final cuentas = <String, int>{for (final k in kEstadosReserva.keys) k: 0};
     var antiguas = 0;
-    for (final r in widget.reservas) {
+    for (final r in activas) {
       cuentas[r.estado] = (cuentas[r.estado] ?? 0) + 1;
       if (_urgencia(r).critico) antiguas++;
     }
@@ -276,7 +345,7 @@ class _ReservasPanelState extends State<ReservasPanel> {
     int porFecha(Reserva a, Reserva b) => fechas[b.id]!.compareTo(fechas[a.id]!);
     final grupos = <String, List<Reserva>>{
       for (final k in kEstadosReserva.keys)
-        k: widget.reservas.where((r) => r.estado == k && _coincide(r, q)).toList()
+        k: activas.where((r) => r.estado == k && _coincide(r, q)).toList()
           ..sort(k == 'pendiente' ? (a, b) => porFecha(b, a) : porFecha),
     };
     final lista = (filtro.isEmpty ? grupos.values.expand((g) => g).toList() : grupos[filtro] ?? <Reserva>[])
@@ -301,9 +370,10 @@ class _ReservasPanelState extends State<ReservasPanel> {
         filtro: filtro,
         antiguas: antiguas,
         tablero: tablero,
+        enHistorial: archivadas.length,
       );
 
-      if (columna) {
+      if (columna && !_historial) {
         return Padding(
           padding: EdgeInsets.fromLTRB(pad, 18, pad, 16),
           child: AdminAncho(
@@ -317,9 +387,11 @@ class _ReservasPanelState extends State<ReservasPanel> {
         );
       }
 
-      final cuerpo = tablero
-          ? SizedBox(height: 640, child: _vistaTablero(grupos, filtro, q.isNotEmpty))
-          : _vistaLista(lista, filtro, q.isNotEmpty);
+      final cuerpo = _historial
+          ? _vistaHistorial(archivadas, q)
+          : tablero
+              ? SizedBox(height: 640, child: _vistaTablero(grupos, filtro, q.isNotEmpty))
+              : _vistaLista(lista, filtro, q.isNotEmpty);
       return RefreshIndicator(
         onRefresh: widget.onRefrescar,
         child: ListView(
@@ -344,6 +416,7 @@ class _ReservasPanelState extends State<ReservasPanel> {
     required String filtro,
     required int antiguas,
     required bool tablero,
+    required int enHistorial,
   }) {
     final pend = cuentas['pendiente'] ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -361,12 +434,12 @@ class _ReservasPanelState extends State<ReservasPanel> {
       ],
       _kpis(anchoUtil, cuentas, filtro, antiguas),
       const SizedBox(height: 14),
-      _barra(anchoUtil, tablero),
+      _barra(anchoUtil, tablero, enHistorial),
       AnimatedSize(
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
         alignment: Alignment.topCenter,
-        child: antiguas > 0 && filtro != 'pendiente'
+        child: antiguas > 0 && filtro != 'pendiente' && !_historial
             ? Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _AvisoAntiguas(
@@ -376,7 +449,7 @@ class _ReservasPanelState extends State<ReservasPanel> {
               )
             : const SizedBox(width: double.infinity),
       ),
-      if (antiguas > 0 && filtro == 'pendiente')
+      if (antiguas > 0 && filtro == 'pendiente' && !_historial)
         Padding(
           padding: const EdgeInsets.only(top: 12),
           child: _AvisoAntiguas(cantidad: antiguas, onAtender: null),
@@ -485,7 +558,7 @@ class _ReservasPanelState extends State<ReservasPanel> {
     ]);
   }
 
-  Widget _barra(double ancho, bool tablero) {
+  Widget _barra(double ancho, bool tablero, int enHistorial) {
     final buscador = TextField(
       controller: _buscador,
       style: const TextStyle(fontSize: 15),
@@ -525,13 +598,19 @@ class _ReservasPanelState extends State<ReservasPanel> {
       }),
     );
 
-    final conmutador = SegmentedButton<bool>(
+    final conmutador = SegmentedButton<String>(
       showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: true, icon: Icon(Icons.view_column_outlined, size: 18), label: Text('Tablero')),
-        ButtonSegment(value: false, icon: Icon(Icons.view_agenda_outlined, size: 18), label: Text('Lista')),
+      segments: [
+        const ButtonSegment(value: 'tablero', icon: Icon(Icons.view_column_outlined, size: 18), label: Text('Tablero')),
+        const ButtonSegment(value: 'lista', icon: Icon(Icons.view_agenda_outlined, size: 18), label: Text('Lista')),
+        ButtonSegment(
+          value: 'historial',
+          icon: const Icon(Icons.history_rounded, size: 18),
+          label: Text(enHistorial > 0 ? 'Historial ($enHistorial)' : 'Historial'),
+          tooltip: 'Reservas entregadas o rechazadas que se quitaron del tablero',
+        ),
       ],
-      selected: {tablero},
+      selected: {_historial ? 'historial' : (tablero ? 'tablero' : 'lista')},
       style: ButtonStyle(
         visualDensity: VisualDensity.comfortable,
         backgroundColor: WidgetStateProperty.resolveWith(
@@ -540,7 +619,8 @@ class _ReservasPanelState extends State<ReservasPanel> {
             (s) => s.contains(WidgetState.selected) ? Colors.white : AppColors.char),
       ),
       onSelectionChanged: (s) => setState(() {
-        _tablero = s.first;
+        _historial = s.first == 'historial';
+        if (!_historial) _tablero = s.first == 'tablero';
         _reiniciarLimites();
       }),
     );
@@ -633,6 +713,129 @@ class _ReservasPanelState extends State<ReservasPanel> {
     return VacioAdmin(icono: icono, titulo: titulo, texto: texto);
   }
 
+  // ---- Vista Historial ------------------------------------------------------
+
+  Widget _vistaHistorial(List<Reserva> archivadas, String q) {
+    DateTime cuando(Reserva r) =>
+        DateTime.tryParse(r.archivadaEn ?? '')?.toLocal() ?? _fechaDe(r) ?? DateTime(2000);
+    final cuentaE = archivadas.where((r) => r.estado == 'entregada').length;
+    final cuentaR = archivadas.where((r) => r.estado == 'rechazada').length;
+    final lista = archivadas
+        .where((r) => (_filtroHistorial.isEmpty || r.estado == _filtroHistorial) && _coincide(r, q))
+        .toList()
+      ..sort((a, b) => cuando(b).compareTo(cuando(a)));
+    final visibles = lista.take(_limiteLista).toList();
+
+    Widget chip(String clave, String texto, int n, Color color) {
+      final activo = _filtroHistorial == clave;
+      return ChoiceChip(
+        label: Text('$texto · $n'),
+        selected: activo,
+        showCheckmark: false,
+        selectedColor: color,
+        backgroundColor: Colors.white,
+        side: BorderSide(color: activo ? color : AdminColores.borde),
+        labelStyle: TextStyle(fontWeight: FontWeight.w800, color: activo ? Colors.white : AppColors.char),
+        onSelected: (_) => setState(() {
+          _filtroHistorial = clave;
+          _reiniciarLimites();
+        }),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AdminColores.borde),
+        ),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF5A2FA0).withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.history_rounded, color: Color(0xFF5A2FA0)),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Text(
+              'Reservas entregadas o rechazadas que se quitaron del tablero. No se borran: '
+              'siguen contando en Analítica y en el PDF, y puedes devolverlas al tablero.',
+              style: TextStyle(color: AppColors.steel, height: 1.4, fontSize: 13.5),
+            ),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        chip('', 'Todas', archivadas.length, AppColors.char),
+        chip('entregada', 'Entregadas', cuentaE, _estadoDe('entregada').color),
+        chip('rechazada', 'Rechazadas', cuentaR, _estadoDe('rechazada').color),
+      ]),
+      const SizedBox(height: 14),
+      if (lista.isEmpty)
+        AdminPanel(
+          child: VacioAdmin(
+            icono: q.isNotEmpty ? Icons.search_off_rounded : Icons.history_toggle_off_rounded,
+            titulo: q.isNotEmpty ? 'Sin coincidencias' : 'El historial está vacío',
+            texto: q.isNotEmpty
+                ? 'Prueba con otro nombre, folio, teléfono o producto.'
+                : 'Usa el basurero de las columnas «Entregada» o «Rechazada» para mover aquí las reservas terminadas.',
+          ),
+        )
+      else ...[
+        for (final r in visibles)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _TarjetaReserva(
+                reserva: r,
+                puedeEditar: false,
+                ocupada: _ocupadas.contains(r.id),
+                mostrarEstado: true,
+                onAbrir: () => _verDetalle(r),
+                onAccion: (_) {},
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 4, 0),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Archivada el ${_fechaLarga(cuando(r))}'
+                      '${r.archivadaPor.isEmpty ? '' : ' por ${r.archivadaPor}'}',
+                      style: const TextStyle(color: AppColors.steel, fontSize: 12),
+                    ),
+                    if (widget.puedeEditar)
+                      TextButton.icon(
+                        onPressed: _ocupadas.contains(r.id) ? null : () => _restaurar(r),
+                        icon: const Icon(Icons.unarchive_outlined, size: 18),
+                        label: const Text('Volver al tablero'),
+                      ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        if (lista.length > visibles.length)
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() => _limiteLista += _pagina),
+              icon: const Icon(Icons.expand_more),
+              label: Text('Ver más (${lista.length - visibles.length} restantes)'),
+            ),
+          ),
+      ],
+    ]);
+  }
+
   // ---- Vista Tablero --------------------------------------------------------
 
   Widget _vistaTablero(Map<String, List<Reserva>> grupos, String filtro, bool buscando) {
@@ -648,6 +851,13 @@ class _ReservasPanelState extends State<ReservasPanel> {
             buscando: buscando,
             tarjeta: (r) => _tarjeta(r, mostrarEstado: false),
             onMas: () => setState(() => _limiteCol[k] = (_limiteCol[k] ?? _pagina) + _pagina),
+            limpiando: _limpiando.contains(k),
+            onLimpiar: widget.puedeEditar &&
+                    (k == 'entregada' || k == 'rechazada') &&
+                    !buscando &&
+                    (grupos[k]?.isNotEmpty ?? false)
+                ? () => _limpiarColumna(k, grupos[k]!.length)
+                : null,
           );
 
       final n = claves.length;
@@ -792,6 +1002,10 @@ class _ColumnaTablero extends StatelessWidget {
   final bool buscando;
   final Widget Function(Reserva) tarjeta;
   final VoidCallback onMas;
+
+  /// Basurero de la columna (solo Entregada y Rechazada): pasa todo al historial.
+  final VoidCallback? onLimpiar;
+  final bool limpiando;
   const _ColumnaTablero({
     required this.clave,
     required this.reservas,
@@ -800,6 +1014,8 @@ class _ColumnaTablero extends StatelessWidget {
     required this.buscando,
     required this.tarjeta,
     required this.onMas,
+    this.onLimpiar,
+    this.limpiando = false,
   });
 
   @override
@@ -897,6 +1113,25 @@ class _ColumnaTablero extends StatelessWidget {
               child: Text(est.etiqueta,
                   style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppColors.char)),
             ),
+            if (limpiando)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (onLimpiar != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: IconButton(
+                  tooltip: 'Limpiar columna (se guardan en el historial)',
+                  onPressed: onLimpiar,
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: BorderSide(color: est.color.withValues(alpha: 0.35)),
+                  ),
+                  icon: Icon(Icons.delete_sweep_outlined, size: 19, color: est.color),
+                ),
+              ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(color: est.color, borderRadius: BorderRadius.circular(20)),

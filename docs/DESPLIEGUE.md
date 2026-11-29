@@ -17,9 +17,9 @@ Carpetas en el servidor:
 | `/opt/maykel/backend/.env` | claves de producción (permisos 600, **nunca** a GitHub) |
 | `/opt/maykel/backend/docs`, `database` | `openapi.yaml`, `schema.sql`, `migraciones.sql` |
 | `/opt/maykel/backend/assets/fonts` | Roboto: fuente del PDF de la reserva (sin ella el PDF usa Helvetica y pierde tildes/ñ) |
-| `/opt/maykel/backend/uploads` | fotos subidas desde el panel (**no** van en el respaldo de la BD) |
+| `/opt/maykel/backend/uploads` | fotos subidas desde el panel (se respaldan aparte: `fotos_AAAA-MM-DD.tar.gz`) |
 | `/opt/maykel/app/build/web` | web Flutter compilada |
-| `/opt/respaldos` | respaldos diarios de la BD (14 días) |
+| `/opt/respaldos` | respaldos diarios de la BD (3:00) y de las fotos (3:15), 14 días |
 
 > El servidor busca todo relativo al binario: debe quedar en `<carpeta>/backend/bin/server` y la web en `<carpeta>/app/build/web`.
 
@@ -133,6 +133,7 @@ Para producción estable: token permanente (Usuario del sistema en Configuració
 - Descargar uno a tu PC: `scp -i $k "${h}:/opt/respaldos/*.dump" .`
 - Respaldo manual ahora: `ssh -i $k $h "sudo -u postgres pg_dump -Fc maykel_repuestos2 > /opt/respaldos/manual.dump"`
 - Fotos de productos (no están en el respaldo de la BD): `scp -i $k -r "${h}:/opt/maykel/backend/uploads" .\respaldo_uploads`
+- **Copia fuera del servidor**: la tarea de Windows «Maykel - traer respaldos» ejecuta `deploy\traer_respaldos.ps1` cada día a las 12:00 y al iniciar sesión; copia a `OneDrive\Respaldos Maykel Repuestos 2` (últimos 30, registro en `registro.txt`). Para crearla en otro PC: `powershell -ExecutionPolicy Bypass -File .\deploy\traer_respaldos.ps1 -Programar`. Contiene datos de clientes: no compartir esa carpeta.
 - Restaurar (¡reemplaza los datos actuales!):
   ```bash
   systemctl stop maykel
@@ -151,6 +152,8 @@ No ejecutes además la tarea programada de Windows (`instalar_sync.ps1`): sobrar
 
 ## 3. Seguridad (estado y reglas)
 
+- El backend corre con el usuario sin privilegios `maykel`, solo en `127.0.0.1:8080` (`BIND_HOST=127.0.0.1`) y aislado por systemd (`/etc/systemd/system/maykel.service.d/seguridad.conf`): solo puede escribir en `uploads/`. El `.env` queda `640 root:maykel`. Todo esto lo aplica `deploy/endurecer_servidor.sh` (se puede repetir; si el servicio no levanta, vuelve atrás solo): `Get-Content deployendurecer_servidor.sh -Raw | ssh -i $k $h "tr -d '\r' | bash -s"`.
+- Las reservas públicas aceptan 5 por hora por IP y por correo (`RESERVAS_POR_HORA` en el entorno del proceso para cambiarlo).
 - Firewall `ufw`: solo SSH (22), 80 y 443. PostgreSQL y el puerto 8080 **no** son públicos.
 - SSH: **solo con llave** (`/etc/ssh/sshd_config.d/00-hardening.conf`: `PasswordAuthentication no`, `PermitRootLogin prohibit-password`) y `fail2ban` activo (bloquea IP con intentos fallidos; revisar con `fail2ban-client status sshd`). Si pierdes la llave, entra por la consola web de MOX.
 - HTTPS con Let's Encrypt (TLS 1.2 y 1.3), cabecera HSTS y compresión gzip en Nginx (`/etc/nginx/conf.d/maykel-gzip.conf`); renovación automática (`certbot renew --dry-run` para probarla).

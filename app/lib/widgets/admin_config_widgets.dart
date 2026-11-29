@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api_service.dart';
 import '../config.dart';
@@ -190,6 +191,7 @@ class CfgCampo extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final bool autofocus;
   final int? maxLength;
+  final List<TextInputFormatter>? formateadores;
   const CfgCampo({
     super.key,
     required this.controller,
@@ -204,6 +206,7 @@ class CfgCampo extends StatelessWidget {
     this.onChanged,
     this.autofocus = false,
     this.maxLength,
+    this.formateadores,
   });
 
   @override
@@ -213,6 +216,7 @@ class CfgCampo extends StatelessWidget {
       maxLines: maxLines,
       minLines: minLines,
       maxLength: maxLength,
+      inputFormatters: formateadores,
       autofocus: autofocus,
       keyboardType: teclado ?? (maxLines > 1 ? TextInputType.multiline : null),
       onChanged: onChanged,
@@ -1546,7 +1550,7 @@ class _UsrListaUsuariosState extends State<UsrListaUsuarios> {
           child: TextField(
             onChanged: (v) => setState(() => _busqueda = v),
             decoration: const InputDecoration(
-              hintText: 'Buscar por nombre, usuario o correo',
+              hintText: 'Buscar nombre, usuario o correo',
               prefixIcon: Icon(Icons.search, size: 20),
               isDense: true,
             ),
@@ -1877,6 +1881,36 @@ class _UsrPermisoSwitch extends StatelessWidget {
 
 // ---------- Diálogo de usuario ----------
 
+/// Mientras se escribe el nombre de usuario lo deja en un formato válido:
+/// en minúsculas, sin tildes ni ñ, espacios convertidos en punto y solo letras,
+/// números, «.», «_» y «-».
+class FormatoNombreUsuario extends TextInputFormatter {
+  static const _tildes = {
+    'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u', 'ñ': 'n',
+    'Á': 'A', 'É': 'E', 'Í': 'I', 'Ó': 'O', 'Ú': 'U', 'Ü': 'U', 'Ñ': 'N',
+  };
+
+  static String limpiar(String s) {
+    final b = StringBuffer();
+    for (final ch in s.split('')) {
+      final c = _tildes[ch] ?? (ch == ' ' ? '.' : ch);
+      if (RegExp(r'[A-Za-z0-9._-]').hasMatch(c)) b.write(c);
+    }
+    final r = b.toString().toLowerCase();
+    return r.length > 40 ? r.substring(0, 40) : r;
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) {
+    final limpio = limpiar(nuevo.text);
+    if (limpio == nuevo.text) return nuevo;
+    return TextEditingValue(
+      text: limpio,
+      selection: TextSelection.collapsed(offset: limpio.length),
+    );
+  }
+}
+
 Future<void> mostrarDialogoUsuario(
   BuildContext context, {
   UsuarioAdmin? usuario,
@@ -1923,7 +1957,16 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
     super.dispose();
   }
 
-  String? get _errUsuario => _intento && _usuarioCtrl.text.trim().isEmpty ? 'El usuario es obligatorio.' : null;
+  String? get _errUsuario {
+    final u = _usuarioCtrl.text.trim();
+    if (!_esNuevo) return null;
+    if (u.isEmpty) return _intento ? 'El usuario es obligatorio.' : null;
+    if (u.length < 3) return 'Debe tener al menos 3 caracteres.';
+    if (!RegExp(r'^[A-Za-z0-9._-]{3,40}$').hasMatch(u)) {
+      return 'Solo letras sin tildes, números, punto, guion o guion bajo (sin espacios).';
+    }
+    return null;
+  }
 
   String? get _errCorreo {
     if (!_intento) return null;
@@ -1943,7 +1986,7 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
 
   Future<void> _guardar() async {
     setState(() => _intento = true);
-    if (_usuarioCtrl.text.trim().isEmpty) return;
+    if (_usuarioCtrl.text.trim().isEmpty || _errUsuario != null) return;
     if (_errCorreo != null) return;
     if (_esNuevo && _passwordCtrl.text.isEmpty) return;
     if (_passwordCtrl.text.isNotEmpty && usrErrorClave(_passwordCtrl.text) != null) return;
@@ -2016,9 +2059,12 @@ class _UsrUsuarioDialogState extends State<_UsrUsuarioDialog> {
               CfgCampo(
                 controller: _usuarioCtrl,
                 etiqueta: 'Nombre de usuario',
-                ayuda: _esNuevo ? 'Con este nombre inicia sesión. No se puede cambiar después.' : 'No se puede cambiar.',
+                ayuda: _esNuevo
+                    ? 'Con este nombre inicia sesión. Ej.: branyan o branyan.espinoza (sin espacios ni tildes). No se puede cambiar después.'
+                    : 'No se puede cambiar.',
                 icono: Icons.alternate_email,
                 autofocus: _esNuevo,
+                formateadores: _esNuevo ? [FormatoNombreUsuario()] : null,
                 errorText: _errUsuario,
                 onChanged: (_) => setState(() {}),
               ),

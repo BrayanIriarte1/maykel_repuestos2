@@ -440,7 +440,7 @@ Future<Map<String, dynamic>?> _validarCredenciales(
         SELECT u.usuario, u.nombre, u.rol, u.activo, r.nombre AS rol_nombre, r.permisos, u.password_hash
         FROM usuarios u
         LEFT JOIN roles r ON u.rol_id = r.id
-        WHERE (u.usuario = @usr OR u.email = @usr) AND u.activo = TRUE
+        WHERE (lower(u.usuario) = lower(@usr) OR lower(u.email) = lower(@usr)) AND u.activo = TRUE
         LIMIT 1
       '''),
       parameters: {'usr': usuarioInput},
@@ -2155,7 +2155,7 @@ void main(List<String> args) async {
 
   router.post('/api/admin/usuarios', (Request req) async {
     final body = await _leerJsonBody(req);
-    final usuario = body?['usuario']?.toString().trim() ?? '';
+    final usuario = (body?['usuario']?.toString().trim() ?? '').toLowerCase();
     final password = body?['password']?.toString() ?? '';
     final nombre = body?['nombre']?.toString().trim() ?? usuario;
     final rolId = _numDe(body?['rolId'], 2).toInt();
@@ -2174,7 +2174,7 @@ void main(List<String> args) async {
     if (!await _rolExiste(rolId)) return _errorResponse('El rol seleccionado no existe');
 
     final existe = await db.conn.execute(
-      Sql.named('SELECT 1 FROM usuarios WHERE usuario = @usr'),
+      Sql.named('SELECT 1 FROM usuarios WHERE lower(usuario) = lower(@usr)'),
       parameters: {'usr': usuario},
     );
     if (existe.isNotEmpty) {

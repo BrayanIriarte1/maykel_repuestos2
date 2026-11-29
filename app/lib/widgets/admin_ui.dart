@@ -196,28 +196,47 @@ class PillEstado extends StatelessWidget {
 }
 
 /// Banner de bienvenida o de sección con degradado oscuro y círculos decorativos.
+/// Fotos de fondo de los encabezados del panel (una por sección, del rubro
+/// del local). Si se agrega una foto real de la sucursal en
+/// assets/images/local_maykel2.jpg (y en pubspec.yaml), basta cambiarla aquí.
+class FondosPanel {
+  static const inicio = 'assets/images/repuestos/aceites.jpg';
+  static const catalogo = 'assets/images/repuestos/filtro_aire.jpg';
+  static const stock = 'assets/images/repuestos/bateria.jpg';
+  static const reservas = 'assets/images/repuestos/frenos.jpg';
+  static const usuarios = 'assets/images/repuestos/encendido.jpg';
+  static const analitica = 'assets/images/repuestos/luces.jpg';
+  static const configuracion = 'assets/images/repuestos/radiador.jpg';
+}
+
 class AdminHero extends StatelessWidget {
   final String titulo;
   final String subtitulo;
   final IconData icono;
   final Widget? derecha;
   final List<Color> colores;
+
+  /// Foto de fondo (asset). Se oscurece con un degradado para que el texto se lea.
+  final String? imagen;
+
+  /// Muestra el logo de Maykel Repuestos 2 en lugar del ícono de la sección.
+  final bool logo;
   const AdminHero({
     super.key,
     required this.titulo,
     required this.subtitulo,
     required this.icono,
     this.derecha,
+    this.imagen,
+    this.logo = false,
     this.colores = const [Color(0xFF1A1A1C), Color(0xFF5A0F16)],
   });
 
   @override
   Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     return Container(
       clipBehavior: Clip.hardEdge,
-      padding: MediaQuery.sizeOf(context).width < 600
-          ? const EdgeInsets.all(18)
-          : const EdgeInsets.symmetric(horizontal: 30, vertical: 26),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(colors: colores, begin: Alignment.topLeft, end: Alignment.bottomRight),
@@ -225,21 +244,59 @@ class AdminHero extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          Positioned(
-              right: -40,
-              top: -60,
-              child: Container(
-                  width: 220,
-                  height: 220,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.06)))),
-          Positioned(
-              right: 120,
-              bottom: -90,
-              child: Container(
-                  width: 180,
-                  height: 180,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.red.withValues(alpha: 0.18)))),
-          LayoutBuilder(builder: (context, c) {
+          if (imagen != null) ...[
+            Positioned.fill(
+              child: Image.asset(
+                imagen!,
+                fit: BoxFit.cover,
+                alignment: Alignment.centerRight,
+                // Se decodifica al ancho en que se muestra: liviano en memoria.
+                cacheWidth: (1400 * ratio).round().clamp(600, 2200),
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+            // Degradado: carbón casi opaco a la izquierda (texto legible) y rojo
+            // traslúcido a la derecha, donde se deja ver la foto.
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      const Color(0xFF141416).withValues(alpha: 0.94),
+                      const Color(0xFF2A0D11).withValues(alpha: 0.82),
+                      const Color(0xFF7A1018).withValues(alpha: 0.45),
+                    ],
+                    stops: const [0, 0.55, 1],
+                  ),
+                ),
+              ),
+            ),
+            // Línea roja inferior, como la barra de la página pública.
+            const Positioned(left: 0, right: 0, bottom: 0, height: 4, child: ColoredBox(color: AppColors.red)),
+          ] else ...[
+            Positioned(
+                right: -40,
+                top: -60,
+                child: Container(
+                    width: 220,
+                    height: 220,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.06)))),
+            Positioned(
+                right: 120,
+                bottom: -90,
+                child: Container(
+                    width: 180,
+                    height: 180,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.red.withValues(alpha: 0.18)))),
+          ],
+          Padding(
+            padding: MediaQuery.sizeOf(context).width < 600
+                ? const EdgeInsets.all(18)
+                : const EdgeInsets.symmetric(horizontal: 30, vertical: 26),
+            child: LayoutBuilder(builder: (context, c) {
             // En pantallas angostas (celular) los botones bajan bajo el título;
             // si no, le quitan todo el ancho al texto.
             final angosto = c.maxWidth < 640;
@@ -255,20 +312,57 @@ class AdminHero extends StatelessWidget {
                 Text(subtitulo, style: TextStyle(color: Colors.white70, fontSize: angosto ? 13 : 14.5)),
               ]),
             );
-            final cabecera = Row(children: [
-              InsigniaIcono(icono: icono, tam: angosto ? 48 : 62),
-              SizedBox(width: angosto ? 14 : 18),
-              textos,
-              if (!angosto && derecha != null) derecha!,
-            ]);
+            // En celular el logo (ancho) va sobre el saludo para no aplastar el texto.
+            final cabecera = logo && angosto
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const _LogoMaykel(alto: 46),
+                    const SizedBox(height: 14),
+                    Row(children: [textos]),
+                  ])
+                : Row(children: [
+                    if (logo) _LogoMaykel(alto: 64) else InsigniaIcono(icono: icono, tam: angosto ? 48 : 62),
+                    SizedBox(width: angosto ? 14 : 20),
+                    textos,
+                    if (!angosto && derecha != null) derecha!,
+                  ]);
             if (!angosto || derecha == null) return cabecera;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               cabecera,
               const SizedBox(height: 16),
               derecha!,
             ]);
-          }),
+            }),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Logo de Maykel Repuestos 2 en una placa blanca con brillo rojo.
+class _LogoMaykel extends StatelessWidget {
+  final double alto;
+  const _LogoMaykel({required this.alto});
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return Container(
+      height: alto,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(color: AppColors.red.withValues(alpha: 0.45), blurRadius: 18, offset: const Offset(0, 6)),
+        ],
+      ),
+      child: Image.asset(
+        'assets/images/logo_maykel.jpg',
+        height: alto - 12,
+        cacheHeight: ((alto - 12) * ratio).round(),
+        filterQuality: FilterQuality.medium,
+        fit: BoxFit.contain,
       ),
     );
   }

@@ -192,29 +192,67 @@ class Paginador extends StatelessWidget {
   }
 }
 
+/// Mensaje con que se abre el chat al tocar «Escríbenos».
+const mensajeWhatsappConsulta = 'Hola Maykel Repuestos 2, me gustaría hacer una consulta sobre un repuesto.';
+
+/// Enlace a WhatsApp del local con un mensaje ya escrito.
+Uri enlaceWhatsapp([String texto = mensajeWhatsappConsulta]) =>
+    Uri.parse('https://wa.me/${SiteContent.actual.contactoWhatsapp}?text=${Uri.encodeComponent(texto)}');
+
 /// Estado del local según el horario publicado (zona horaria de Chile).
+/// Primer tramo del horario: lunes a viernes; segundo: sábado; domingo cerrado.
 class EstadoHorario {
   final bool abierto;
+
+  /// Texto corto del estado: «Atendiendo ahora» o «Fuera de horario».
+  final String titulo;
+
+  /// Complemento: hasta qué hora se atiende o cuándo se vuelve a abrir.
   final String detalle;
-  const EstadoHorario(this.abierto, this.detalle);
+  const EstadoHorario(this.abierto, this.titulo, this.detalle);
+
+  static const _dias = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 
   static EstadoHorario? de(String horario, {DateTime? ahora}) {
-    final tramos = RegExp(r'(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})').allMatches(horario).toList();
+    // Acepta «9:00 – 18:30» y también «9:00 AM – 18:30 PM».
+    final tramos = RegExp(r'(\d{1,2}):(\d{2})\s*(?:[AaPp]\.?\s*[Mm]\.?)?\s*[–-]\s*(\d{1,2}):(\d{2})')
+        .allMatches(horario)
+        .toList();
     if (tramos.isEmpty) return null;
     final utc = (ahora ?? DateTime.now()).toUtc();
     // Chile: UTC-3 en horario de verano (sept-abril) y UTC-4 el resto.
     final chile = utc.subtract(Duration(hours: (utc.month >= 5 && utc.month <= 8) ? 4 : 3));
+    String hora(RegExpMatch m, int h, int mi) => '${int.parse(m.group(h)!)}:${m.group(mi)}';
     int minutos(RegExpMatch m, int h, int mi) => int.parse(m.group(h)!) * 60 + int.parse(m.group(mi)!);
-    RegExpMatch? tramo;
-    if (chile.weekday <= 5) tramo = tramos.first;
-    if (chile.weekday == 6 && tramos.length > 1) tramo = tramos[1];
-    if (tramo == null) return const EstadoHorario(false, 'Domingo cerrado');
+    // Tramo de cada día de la semana (1 = lunes ... 7 = domingo).
+    RegExpMatch? tramoDe(int dia) {
+      if (dia <= 5) return tramos.first;
+      if (dia == 6) return tramos.length > 1 ? tramos[1] : null;
+      return null;
+    }
+
+    final hoy = chile.weekday;
     final ahoraMin = chile.hour * 60 + chile.minute;
-    final abre = minutos(tramo, 1, 2);
-    final cierra = minutos(tramo, 3, 4);
-    final hh = '${tramo.group(3)}:${tramo.group(4)}';
-    if (ahoraMin >= abre && ahoraMin < cierra) return EstadoHorario(true, 'Cerramos a las $hh');
-    return EstadoHorario(false, ahoraMin < abre ? 'Abrimos a las ${tramo.group(1)}:${tramo.group(2)}' : 'Abrimos mañana');
+    final tramoHoy = tramoDe(hoy);
+    if (tramoHoy != null) {
+      final abre = minutos(tramoHoy, 1, 2);
+      final cierra = minutos(tramoHoy, 3, 4);
+      if (ahoraMin >= abre && ahoraMin < cierra) {
+        return EstadoHorario(true, 'Atendiendo ahora', 'Hasta las ${hora(tramoHoy, 3, 4)}');
+      }
+      if (ahoraMin < abre) {
+        return EstadoHorario(false, 'Fuera de horario', 'Abrimos hoy ${hora(tramoHoy, 1, 2)}');
+      }
+    }
+    // Busca el próximo día con atención (el domingo no se abre).
+    for (var i = 1; i <= 7; i++) {
+      final dia = (hoy - 1 + i) % 7 + 1;
+      final tramo = tramoDe(dia);
+      if (tramo == null) continue;
+      final cuando = i == 1 ? 'mañana ${_dias[dia]}' : 'el ${_dias[dia]}';
+      return EstadoHorario(false, 'Fuera de horario', 'Abrimos $cuando ${hora(tramo, 1, 2)}');
+    }
+    return null;
   }
 }
 
@@ -249,7 +287,7 @@ class HorarioMarquesina extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.circle, size: 10, color: estado.abierto ? const Color(0xFF58D68D) : const Color(0xFFFF7B7B)),
               const SizedBox(width: 8),
-              Text('${estado.abierto ? 'ABIERTO AHORA' : 'CERRADO AHORA'} · ${estado.detalle}',
+              Text('${estado.titulo.toUpperCase()} · ${estado.detalle}',
                   style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
             ]),
           ),
@@ -267,14 +305,30 @@ class HorarioMarquesina extends StatelessWidget {
           border: Border.all(color: Colors.white12),
           borderRadius: BorderRadius.circular(30),
         ),
-        child: ShaderMask(
-          shaderCallback: (r) => const LinearGradient(
-            colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
-            stops: [0, 0.06, 0.94, 1],
-          ).createShader(r),
-          blendMode: BlendMode.dstIn,
-          child: Marquesina(items: items, alto: 46, velocidad: 38, fondo: Colors.transparent),
-        ),
+        // Difuminado de los bordes con un degradado encima (no ShaderMask, que
+        // obligaba a recomponer la cinta completa en cada cuadro).
+        child: Stack(children: [
+          Marquesina(items: items, alto: 46, velocidad: 38, fondo: Colors.transparent),
+          for (final izquierda in [true, false])
+            Positioned(
+              left: izquierda ? 0 : null,
+              right: izquierda ? null : 0,
+              top: 0,
+              bottom: 0,
+              width: 56,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: izquierda ? Alignment.centerLeft : Alignment.centerRight,
+                      end: izquierda ? Alignment.centerRight : Alignment.centerLeft,
+                      colors: [const Color(0xFF1F1416), const Color(0xFF1F1416).withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
       ),
     );
   }

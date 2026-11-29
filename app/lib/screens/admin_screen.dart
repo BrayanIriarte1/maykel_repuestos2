@@ -760,6 +760,8 @@ class _AdminScreenState extends State<AdminScreen> {
         padding: const EdgeInsets.all(24),
         children: [
           AdminHero(
+            logo: true,
+            imagen: FondosPanel.inicio,
             titulo: 'Hola, ${_sesion.usuario.isEmpty ? "administrador" : _sesion.usuario}',
             subtitulo:
                 '${_saludoDia()} · ${_sesion.esSuperAdmin ? 'Propietario' : (_sesion.rolNombre ?? 'Equipo')}'
@@ -864,14 +866,21 @@ class _AdminScreenState extends State<AdminScreen> {
           Text('Accesos rápidos',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: _secciones
+          // Cuadrícula que ocupa todo el ancho: 3 columnas en escritorio, 2 en
+          // tablet y 1 en celular (antes eran tarjetas de ancho fijo con huecos).
+          LayoutBuilder(builder: (context, c) {
+            final visibles = _secciones
                 .where((s) => s.clave != 'inicio' && (s.permiso == null || _sesion.puede(s.permiso!)))
-                .map((s) => _accesoRapido(s))
-                .toList(),
-          ),
+                .toList();
+            final cols = c.maxWidth >= 1050 ? 3 : (c.maxWidth >= 620 ? 2 : 1);
+            const gap = 14.0;
+            final ancho = (c.maxWidth - gap * (cols - 1)) / cols - 0.01;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [for (final s in visibles) SizedBox(width: ancho, child: _accesoRapido(s))],
+            );
+          }),
         ],
       ),
     );
@@ -1006,45 +1015,79 @@ class _AdminScreenState extends State<AdminScreen> {
     );
   }
 
+  /// Dato rápido que acompaña a cada acceso (o null si no aplica).
+  String? _datoAcceso(String clave) {
+    final d = _dashboard;
+    switch (clave) {
+      case 'reservas':
+        return _pendientes > 0 ? '$_pendientes por atender' : 'Al día';
+      case 'catalogo':
+        return d == null ? null : '${_miles(d.productosPublicados)} publicados';
+      case 'stock':
+        return d == null ? null : '${d.stockBajoCount} con stock bajo';
+      case 'analitica':
+        return d == null ? null : '${d.totalVentas} venta${d.totalVentas == 1 ? '' : 's'}';
+      case 'usuarios':
+        return '${_usuariosAdmin.length} usuario${_usuariosAdmin.length == 1 ? '' : 's'}';
+      default:
+        return null;
+    }
+  }
+
+  static String _miles(int n) =>
+      n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+
   Widget _accesoRapido(_Seccion s) {
+    final dato = _datoAcceso(s.clave);
+    final urgente = s.clave == 'reservas' && _pendientes > 0;
     return HoverLift(
       onTap: () => setState(() => _seccionActiva = s.clave),
       builder: (context, hover) => AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        width: 210,
-        padding: const EdgeInsets.all(20),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: hover ? const [Color(0xFF2A2A2E), AppColors.char] : const [Colors.white, Colors.white],
-          ),
-          borderRadius: BorderRadius.circular(20),
+          color: hover ? AppColors.char : Colors.white,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(color: hover ? AppColors.red : AdminColores.borde, width: 1.4),
           boxShadow: [
             BoxShadow(
-                color: (hover ? AppColors.red : Colors.black).withValues(alpha: hover ? 0.25 : 0.06),
-                blurRadius: hover ? 22 : 12,
-                offset: const Offset(0, 8)),
+                color: (hover ? AppColors.red : Colors.black).withValues(alpha: hover ? 0.22 : 0.05),
+                blurRadius: hover ? 20 : 10,
+                offset: const Offset(0, 6)),
           ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InsigniaIcono(icono: s.icono, tam: 46),
-            const SizedBox(height: 14),
-            Text(s.etiqueta,
-                style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                    color: hover ? Colors.white : AppColors.char)),
-            const SizedBox(height: 2),
-            Text(_descripcionSeccion(s.clave),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, height: 1.3, color: hover ? Colors.white60 : AppColors.steel)),
-          ],
-        ),
+        child: Row(children: [
+          InsigniaIcono(icono: s.icono, tam: 48),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.etiqueta,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 15.5, color: hover ? Colors.white : AppColors.char)),
+              const SizedBox(height: 2),
+              Text(_descripcionSeccion(s.clave),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: hover ? Colors.white60 : AppColors.steel)),
+              if (dato != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (urgente ? AppColors.red : AppColors.steel).withValues(alpha: hover ? 0.3 : 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(dato,
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: hover ? Colors.white : (urgente ? AppColors.red : AppColors.char))),
+                ),
+              ],
+            ]),
+          ),
+          Icon(Icons.arrow_forward_rounded, size: 20, color: hover ? AppColors.yellow : AppColors.steel),
+        ]),
       ),
     );
   }
@@ -1155,6 +1198,13 @@ class _AdminScreenState extends State<AdminScreen> {
       child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          AdminHero(
+            titulo: 'Analítica',
+            subtitulo: 'Ventas, reservas, stock y demanda del local en un vistazo.',
+            icono: Icons.insights_outlined,
+            imagen: FondosPanel.analitica,
+          ),
+          const SizedBox(height: 24),
           LayoutBuilder(builder: (context, c) {
             final cols = c.maxWidth >= 1500 ? 6 : (c.maxWidth >= 1100 ? 3 : (c.maxWidth >= 640 ? 2 : 1));
             const gap = 16.0;
@@ -1863,6 +1913,7 @@ class _AdminScreenState extends State<AdminScreen> {
               children: [
                 AdminHero(
                   titulo: 'Usuarios y roles',
+                  imagen: FondosPanel.usuarios,
                   subtitulo: 'Crea roles con permisos específicos y asígnalos a las personas de tu equipo '
                       'que necesiten acceso al panel.',
                   icono: Icons.admin_panel_settings_outlined,
@@ -2174,18 +2225,12 @@ class _AdminScreenState extends State<AdminScreen> {
         AdminAncho(
           max: 1500,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              InsigniaIcono(icono: info.icono, tam: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(info.etiqueta,
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.char)),
-                  Text(_cfgAyudas[info.clave] ?? '',
-                      style: const TextStyle(fontSize: 13, color: AppColors.steel, height: 1.4)),
-                ]),
-              ),
-            ]),
+            AdminHero(
+              titulo: info.etiqueta,
+              subtitulo: _cfgAyudas[info.clave] ?? '',
+              icono: info.icono,
+              imagen: FondosPanel.configuracion,
+            ),
             const SizedBox(height: 20),
             ...hijos,
             const SizedBox(height: 20),

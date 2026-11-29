@@ -51,7 +51,7 @@ const _colorEsqueleto = Color(0xFFEAE5DB);
 String _miles(int n) => formatCLP(n).replaceFirst('\$', '');
 
 class _InventarioAdminState extends State<InventarioAdmin> {
-  static const _porPaginaCuadricula = 24;
+  static const _porPaginaCuadricula = 20;
   static const _porPaginaLista = 30;
   static const _stockBajoMax = 3;
   static const _stockNivelLleno = 20;
@@ -670,6 +670,7 @@ class _InventarioAdminState extends State<InventarioAdmin> {
   Widget _hero(double w) {
     return AdminHero(
       titulo: widget.editable ? 'Stock y precios' : 'Catálogo de productos',
+      imagen: widget.editable ? FondosPanel.stock : FondosPanel.catalogo,
       subtitulo: widget.editable
           ? 'Edita precio y stock, sube fotos y decide qué productos se publican.'
           : 'Consulta todos los productos del catálogo: publicados, ocultos y pendientes.',
@@ -1158,7 +1159,8 @@ class _InventarioAdminState extends State<InventarioAdmin> {
         mainAxisSpacing: gap,
         mainAxisExtent: fotoAlto + _altoCuerpoTarjeta,
       ),
-      itemBuilder: (_, i) => _tarjeta(_items[i], fotoAlto),
+      // Cada tarjeta en su propia capa: el efecto al pasar el mouse no redibuja la cuadrícula entera.
+      itemBuilder: (_, i) => RepaintBoundary(child: _tarjeta(_items[i], fotoAlto)),
     );
   }
 
@@ -1705,12 +1707,17 @@ class _FotoProducto extends StatelessWidget {
         ),
       );
     });
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     final Widget foto = img == null
         ? fondo
         : Stack(fit: StackFit.expand, children: [
             fondo,
-            Image(
-              image: img,
+            LayoutBuilder(builder: (_, c) {
+              // Decodifica la foto al ancho en que se ve la tarjeta (no a su tamaño
+              // original): mucho menos trabajo y memoria con 20+ tarjetas.
+              final ancho = c.maxWidth.isFinite ? (c.maxWidth * ratio).round() : null;
+              return Image(
+              image: ResizeImage.resizeIfNeeded(ancho, null, img),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -1718,7 +1725,8 @@ class _FotoProducto extends StatelessWidget {
                   ? hijo
                   : AnimatedOpacity(
                       opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 300), child: hijo),
-            ),
+              );
+            }),
           ]);
     return atenuada ? ColorFiltered(colorFilter: _grises, child: foto) : foto;
   }

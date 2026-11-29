@@ -23,8 +23,60 @@ class MapaUbicacion extends StatefulWidget {
 class _MapaUbicacionState extends State<MapaUbicacion> {
   bool _activo = false;
 
+  /// El mapa real (un iframe de Google) es pesado para Flutter Web: obliga a
+  /// recomponer la página en cada cuadro mientras está en pantalla y hacía que
+  /// la sección de contacto se sintiera lenta. Se carga solo cuando el
+  /// visitante lo pide; antes se muestra una vista previa liviana.
+  bool _cargado = false;
+
+  Widget _vistaPrevia() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Material(
+        color: const Color(0xFFE8EEF2),
+        child: InkWell(
+          onTap: () => setState(() => _cargado = true),
+          child: SizedBox(
+            height: widget.alto,
+            width: double.infinity,
+            child: Stack(children: [
+              // Cuadrícula tenue que sugiere un plano, sin descargar nada.
+              Positioned.fill(child: CustomPaint(painter: _PlanoPainter())),
+              Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.location_on, size: 54, color: Color(0xFFD91E2B)),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(widget.consulta,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1A1A1C))),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1A1A1C),
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.map_outlined, color: Colors.white, size: 18),
+                      SizedBox(width: 8),
+                      Text('Ver mapa', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!_cargado) return _vistaPrevia();
     final viewType = 'mapa-${widget.consulta.hashCode}';
     if (MapaUbicacion._registrados.add(viewType)) {
       final url = 'https://maps.google.com/maps?q=${Uri.encodeComponent(widget.consulta)}'
@@ -84,4 +136,26 @@ class _MapaUbicacionState extends State<MapaUbicacion> {
       ),
     );
   }
+}
+
+/// Calles simuladas para la vista previa del mapa.
+class _PlanoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final calle = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 10;
+    final secundaria = Paint()
+      ..color = Colors.white.withValues(alpha: 0.7)
+      ..strokeWidth = 4;
+    for (var x = -40.0; x < size.width + 40; x += 120) {
+      canvas.drawLine(Offset(x, 0), Offset(x + 60, size.height), calle);
+    }
+    for (var y = 30.0; y < size.height; y += 90) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y - 20), secundaria);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

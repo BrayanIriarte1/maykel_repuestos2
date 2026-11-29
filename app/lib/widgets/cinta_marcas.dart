@@ -67,7 +67,7 @@ class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     if (widget.marcas.isEmpty) return const SizedBox.shrink();
-    final alto = widget.altoLogo + 40;
+    final alto = widget.altoLogo + 56; // tarjeta + margen para la sombra y la elevación al pasar el mouse
     final tira = Row(
       mainAxisSize: MainAxisSize.min,
       children: [for (final m in widget.marcas) _item(m)],
@@ -107,9 +107,12 @@ class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStat
                         final x = widget.haciaLaDerecha ? d - _anchoTira : -d;
                         return Transform.translate(offset: Offset(x, 0), child: child);
                       },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [for (var i = 0; i < copias; i++) tira],
+                      // Capa propia: al desplazarse solo se mueve la capa ya dibujada.
+                      child: RepaintBoundary(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [for (var i = 0; i < copias; i++) tira],
+                        ),
                       ),
                     ),
                   ),
@@ -132,7 +135,7 @@ class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStat
           nombre: marca,
           logo: logoDeMarca(marca),
           alto: widget.altoLogo,
-          ancho: widget.anchoItem - 50,
+          ancho: widget.anchoItem - 36,
           onTap: () => widget.onTap(marca),
         ),
       ),
@@ -175,6 +178,9 @@ class _LogoCintaState extends State<_LogoCinta> {
       ),
     );
     final ratio = MediaQuery.devicePixelRatioOf(context);
+    final altoLogo = widget.alto * 0.82;
+    // Tarjeta blanca redondeada con el logo y el nombre de la marca; al pasar el
+    // mouse se eleva y toma el borde rojo de la marca Maykel.
     return Tooltip(
       message: 'Ver repuestos ${widget.nombre.toUpperCase()}',
       waitDuration: const Duration(milliseconds: 400),
@@ -184,25 +190,55 @@ class _LogoCintaState extends State<_LogoCinta> {
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _hover ? 1.12 : 1,
-            duration: const Duration(milliseconds: 200),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
-            child: SizedBox(
-              width: widget.ancho,
-              height: widget.alto,
-              child: widget.logo == null
-                  ? Center(child: FittedBox(fit: BoxFit.scaleDown, child: texto))
-                  : Image.asset(
-                      widget.logo!,
-                      fit: BoxFit.contain,
-                      // Decodifica el logo al tamaño en que se muestra (menos memoria).
-                      cacheHeight: (widget.alto * ratio).round(),
-                      filterQuality: FilterQuality.medium,
-                      errorBuilder: (_, __, ___) =>
-                          Center(child: FittedBox(fit: BoxFit.scaleDown, child: texto)),
-                    ),
+            width: widget.ancho,
+            height: widget.alto + 22,
+            transform: Matrix4.translationValues(0, _hover ? -4 : 0, 0),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 7),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                  color: _hover ? AppColors.red : const Color(0xFFE8E4DC), width: _hover ? 1.6 : 1),
+              boxShadow: [
+                BoxShadow(
+                  color: (_hover ? AppColors.red : Colors.black).withValues(alpha: _hover ? 0.16 : 0.06),
+                  blurRadius: _hover ? 18 : 10,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
+            child: Column(children: [
+              Expanded(
+                child: Center(
+                  child: widget.logo == null
+                      ? FittedBox(fit: BoxFit.scaleDown, child: texto)
+                      : Image.asset(
+                          widget.logo!,
+                          fit: BoxFit.contain,
+                          height: altoLogo,
+                          // Decodifica el logo al tamaño en que se muestra (menos memoria).
+                          cacheHeight: (altoLogo * ratio).round(),
+                          filterQuality: FilterQuality.medium,
+                          errorBuilder: (_, __, ___) => FittedBox(fit: BoxFit.scaleDown, child: texto),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.nombre.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: _hover ? AppColors.red : AppColors.steel,
+                ),
+              ),
+            ]),
           ),
         ),
       ),

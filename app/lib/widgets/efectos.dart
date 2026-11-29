@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../config.dart';
 
@@ -216,4 +217,102 @@ IconData iconoCategoria(String categoria) {
   if (c.contains('suspens') || c.contains('direcc')) return Icons.swap_vert_circle_outlined;
   if (c.contains('electr')) return Icons.bolt_outlined;
   return Icons.build_circle_outlined;
+}
+
+/// Desplazamiento de la página con el teclado y barra de desplazamiento visible.
+///
+/// Flechas ↑ ↓, Re Pág / Av Pág, Espacio (Mayús+Espacio sube), Inicio y Fin
+/// mueven la página. Si el foco está en un campo de texto (por ejemplo el
+/// buscador), las teclas siguen escribiendo y moviendo el cursor como siempre.
+/// La barra es más gruesa y con el rojo de la marca para que se vea a simple vista.
+///
+/// Escucha el teclado de forma global (no depende de dónde esté el foco), pero
+/// solo actúa si esta pantalla es la que está al frente (sin diálogos abiertos
+/// ni el panel encima) y nadie está escribiendo en un campo.
+class DesplazamientoConTeclado extends StatefulWidget {
+  final ScrollController controller;
+  final Widget child;
+  const DesplazamientoConTeclado({super.key, required this.controller, required this.child});
+
+  @override
+  State<DesplazamientoConTeclado> createState() => _DesplazamientoConTecladoState();
+}
+
+class _DesplazamientoConTecladoState extends State<DesplazamientoConTeclado> {
+  /// Destino de la animación en curso: las pulsaciones seguidas se suman.
+  double? _destino;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_tecla);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_tecla);
+    super.dispose();
+  }
+
+  bool get _escribiendo {
+    final f = FocusManager.instance.primaryFocus;
+    return f?.context?.widget is EditableText;
+  }
+
+  void _mover(double delta) {
+    final c = widget.controller;
+    final p = c.position;
+    final base = (_destino != null && p.isScrollingNotifier.value) ? _destino! : p.pixels;
+    final destino = (base + delta).clamp(p.minScrollExtent, p.maxScrollExtent);
+    _destino = destino;
+    c.animateTo(destino, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic);
+  }
+
+  bool _tecla(KeyEvent e) {
+    if (e is KeyUpEvent || !mounted || _escribiendo || !widget.controller.hasClients) return false;
+    // Con un diálogo abierto o el panel admin encima, las teclas no son de la página.
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    final p = widget.controller.position;
+    final alto = p.viewportDimension;
+    final k = e.logicalKey;
+    final mayus = HardwareKeyboard.instance.isShiftPressed;
+    if (k == LogicalKeyboardKey.arrowDown) {
+      _mover(100);
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      _mover(-100);
+    } else if (k == LogicalKeyboardKey.pageDown || (k == LogicalKeyboardKey.space && !mayus)) {
+      _mover(alto * 0.85);
+    } else if (k == LogicalKeyboardKey.pageUp || (k == LogicalKeyboardKey.space && mayus)) {
+      _mover(-alto * 0.85);
+    } else if (k == LogicalKeyboardKey.home) {
+      _destino = null;
+      _mover(-p.pixels);
+    } else if (k == LogicalKeyboardKey.end) {
+      _destino = null;
+      _mover(p.maxScrollExtent - p.pixels);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RawScrollbar(
+      controller: widget.controller,
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 10,
+      radius: const Radius.circular(8),
+      thumbColor: AppColors.red.withValues(alpha: 0.75),
+      trackVisibility: true,
+      trackColor: Colors.black.withValues(alpha: 0.06),
+      trackBorderColor: Colors.transparent,
+      child: ScrollConfiguration(
+        // Se oculta la barra por defecto para no mostrar dos.
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: widget.child,
+      ),
+    );
+  }
 }

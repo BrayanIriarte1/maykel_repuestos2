@@ -352,20 +352,25 @@ class _Diapositiva extends StatelessWidget {
               top: -26,
               bottom: -26,
               width: grande ? 460 : 260,
-              child: ShaderMask(
-                shaderCallback: (r) => const LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [Colors.transparent, Colors.black],
-                  stops: [0, 0.55],
-                ).createShader(r),
-                blendMode: BlendMode.dstIn,
-                child: Image(
+              // Foto con un degradado encima que la funde con el fondo (más
+              // liviano que una ShaderMask, que se recompone en cada cuadro).
+              child: Stack(fit: StackFit.expand, children: [
+                Image(
                   image: foto,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
-              ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [Color(0xFF2B1013), Color(0x002B1013)],
+                      stops: [0, 0.55],
+                    ),
+                  ),
+                ),
+              ]),
             )
           else
             Positioned(

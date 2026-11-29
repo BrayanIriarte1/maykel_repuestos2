@@ -2296,7 +2296,7 @@ void main(List<String> args) async {
     final agotadosRows = await db.conn.execute('''
       SELECT p.id, p.nombre, COALESCE(c.nombre, 'General')
       FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
-      WHERE p.es_agotado = TRUE AND p.estado_catalogo = 'PUBLICADO'
+      WHERE p.stock_actual <= 0 AND p.estado_catalogo = 'PUBLICADO'
       ORDER BY p.nombre ASC
       LIMIT 50
     ''');

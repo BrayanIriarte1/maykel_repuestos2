@@ -290,8 +290,8 @@ class _ReservasPanelState extends State<ReservasPanel> {
       final ancho = MediaQuery.sizeOf(context).width;
       final pad = ancho >= 900 ? 24.0 : 14.0;
       final altoFijo = c.maxHeight.isFinite;
-      final columna = tablero && altoFijo && c.maxHeight >= 820;
-      final conHero = !tablero || !altoFijo || c.maxHeight >= 960;
+      final columna = tablero && altoFijo && c.maxHeight >= 960;
+      const conHero = true; // El encabezado con foto se muestra siempre, igual que en las demás secciones.
       final maxAncho = tablero ? 2560.0 : 1280.0;
 
       final cabecera = _cabecera(
@@ -350,6 +350,7 @@ class _ReservasPanelState extends State<ReservasPanel> {
       if (conHero) ...[
         AdminHero(
           titulo: 'Reservas',
+          imagen: FondosPanel.reservas,
           subtitulo: pend > 0
               ? '$pend reserva${pend == 1 ? '' : 's'} pendiente${pend == 1 ? '' : 's'} por atender · '
                   '${widget.reservas.length} en total'

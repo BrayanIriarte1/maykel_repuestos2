@@ -309,8 +309,15 @@ class _HomeScreenState extends State<HomeScreen> {
     _scrollA(_catalogoKey);
   }
 
+  /// Marcas de vehículo para la cinta de logos: se omiten las genéricas
+  /// («Universal», «Genérico», «Sin marca»…), que no son una marca de auto.
+  static final _marcaGenerica = RegExp(r'^(universal|gen[eé]ric[oa]s?|sin marca|otr[oa]s?|varios|varias|n/?a|-)$');
+
   List<(String, int)> get _marcasTop {
-    final l = [..._marcas]..sort((a, b) => b.$2.compareTo(a.$2));
+    final l = [
+      for (final m in _marcas)
+        if (!_marcaGenerica.hasMatch(m.$1.trim().toLowerCase())) m
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
     return l.take(30).toList();
   }
 
@@ -443,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Fila de accesos rápidos justo bajo el hero.
   Widget _buildInfoCards(bool esAngosto) {
-    final wa = 'https://wa.me/${SiteContent.actual.contactoWhatsapp}';
+    final wa = enlaceWhatsapp();
     final tarjetas = [
       TarjetaInfo(
         icono: Icons.storefront_outlined,
@@ -471,7 +478,7 @@ class _HomeScreenState extends State<HomeScreen> {
         titulo: 'Talleres y faena minera',
         texto: 'Atención especial para talleres e insumos de faena minera.',
         boton: 'Escríbenos',
-        onTap: () => launchUrl(Uri.parse(wa)),
+        onTap: () => launchUrl(wa, mode: LaunchMode.externalApplication),
       ),
     ];
     return Container(
@@ -856,7 +863,7 @@ class _HomeScreenState extends State<HomeScreen> {
           FloatingActionButton.extended(
             heroTag: 'wa',
             onPressed: () =>
-                launchUrl(Uri.parse('https://wa.me/${SiteContent.actual.contactoWhatsapp}')),
+                launchUrl(enlaceWhatsapp(), mode: LaunchMode.externalApplication),
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xFF128C4A),
             elevation: 6,
@@ -871,7 +878,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           _buildNavbar(esAngosto),
           Expanded(
-            child: SingleChildScrollView(
+            child: DesplazamientoConTeclado(
+              controller: _scrollController,
+              child: SingleChildScrollView(
               controller: _scrollController,
               child: Column(
                 // Cada sección en su propia capa (RepaintBoundary): al desplazarse, pasar
@@ -925,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     RepaintBoundary(child: seccion),
                 ],
               ),
+            ),
             ),
           ),
         ],
@@ -1938,7 +1948,7 @@ class _HomeScreenState extends State<HomeScreen> {
         titulo: 'WhatsApp',
         valor: '+${c.contactoWhatsapp}',
         accion: 'Escribir ahora',
-        onTap: () => launchUrl(Uri.parse('https://wa.me/${c.contactoWhatsapp}'), mode: LaunchMode.externalApplication),
+        onTap: () => launchUrl(enlaceWhatsapp(), mode: LaunchMode.externalApplication),
       ),
       (
         logo: InsigniaIcono(hijo: const IconoMarca('gmail', size: 30), tam: 64, colores: const [Color(0xFFEA4335), Color(0xFFB3261E)]),
@@ -1958,7 +1968,7 @@ class _HomeScreenState extends State<HomeScreen> {
         logo: const InsigniaIcono(icono: Icons.schedule, tam: 64, colores: [Color(0xFFFFC145), Color(0xFFFF8A00)]),
         titulo: 'Horario de atención',
         valor: c.contactoHorario,
-        accion: estado == null ? 'Atención presencial' : (estado.abierto ? 'Abierto ahora' : 'Cerrado ahora'),
+        accion: estado == null ? 'Atención presencial' : (estado.abierto ? 'Atendiendo · ${estado.detalle.toLowerCase()}' : estado.detalle),
         onTap: null,
       ),
     ];
@@ -2118,7 +2128,7 @@ class _HomeScreenState extends State<HomeScreen> {
             style: TextStyle(color: Colors.white60, fontSize: 14.5, height: 1.6)),
         const SizedBox(height: 18),
         ElevatedButton.icon(
-          onPressed: () => launchUrl(Uri.parse('https://wa.me/${c.contactoWhatsapp}'),
+          onPressed: () => launchUrl(enlaceWhatsapp(),
               mode: LaunchMode.externalApplication),
           icon: const LogoWhatsapp(size: 26),
           style: ElevatedButton.styleFrom(
@@ -2169,7 +2179,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         titulo('Contacto'),
         enlace('WhatsApp +${c.contactoWhatsapp}', () => launchUrl(
-            Uri.parse('https://wa.me/${c.contactoWhatsapp}'), mode: LaunchMode.externalApplication)),
+            enlaceWhatsapp(), mode: LaunchMode.externalApplication)),
         enlace(c.contactoEmail, () => launchUrl(Uri.parse('mailto:${c.contactoEmail}'))),
         enlace('Aviso legal', () => Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const AvisoLegalScreen()))),

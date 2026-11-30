@@ -36,22 +36,41 @@ Write-Host '=== WhatsApp a tu número (CallMeBot, opcional) ===' -ForegroundColo
 $waTel = (Read-Host 'Tu número de WhatsApp, ej. +56912345678 (Enter = omitir)').Trim() -replace '[^\d+]', ''
 $waKey = ''
 if ($waTel) { $waKey = (Leer-Secreto 'Apikey que te envió CallMeBot').Trim() }
+# Sin apikey, CallMeBot no funciona: no se guarda el número solo.
+if ($waTel -and -not $waKey) { Write-Host 'Sin apikey: se omite CallMeBot.' -ForegroundColor Yellow; $waTel = '' }
 
 Write-Host ''
 Write-Host '=== WhatsApp con Meta (API de WhatsApp Cloud, opcional) ===' -ForegroundColor Cyan
-$metaId = (Read-Host 'Identificador del número de teléfono / Phone number ID (Enter = omitir)').Trim() -replace '\D', ''
-$metaToken = ''; $plCliente = ''; $plEquipo = ''; $telEquipo = ''
+Write-Host 'Para pegar en los campos ocultos usa CLIC DERECHO (Ctrl+V puede no funcionar). No se ve nada al pegar: es normal.' -ForegroundColor Yellow
+# El token se pide siempre (vence cada ~24 h y es lo que más se actualiza).
+$metaToken = (Leer-Secreto 'Token de acceso de Meta (empieza con EAA; Enter = no cambiar)') -replace '\s', ''
+if ($metaToken -and (-not $metaToken.StartsWith('EAA') -or $metaToken.Length -lt 100)) {
+    throw "Eso no parece un token de Meta (se recibieron $($metaToken.Length) caracteres). Cópialo de nuevo con el botón de copiar de Meta y pégalo con clic derecho."
+}
+if ($metaToken) {
+    Write-Host "Token recibido: $($metaToken.Length) caracteres. Verificando con Meta..." -ForegroundColor Green
+    # Se consulta solo a Meta (dueña del token) para no guardar uno vencido o equivocado.
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $v = Invoke-RestMethod "https://graph.facebook.com/v21.0/debug_token?input_token=$metaToken&access_token=$metaToken"
+    } catch {
+        throw "Meta rechazó el token (puede estar vencido o incompleto). Genera uno nuevo y vuelve a intentarlo."
+    }
+    if (-not $v.data.is_valid) { throw 'Meta indica que el token no es válido. Genera uno nuevo.' }
+    $vence = if ($v.data.expires_at) { [DateTimeOffset]::FromUnixTimeSeconds($v.data.expires_at).LocalDateTime.ToString('dd-MM-yyyy HH:mm') } else { 'no vence' }
+    Write-Host "Token válido. Vence: $vence" -ForegroundColor Green
+}
+$metaId = (Read-Host 'Phone number ID (Enter = no cambiar)').Trim() -replace '\D', ''
+$plCliente = ''; $plEquipo = ''; $telEquipo = ''
 if ($metaId) {
-    $metaToken = (Leer-Secreto 'Token de acceso de Meta').Trim()
     $plCliente = (Read-Host 'Plantilla para el cliente (Enter = confirmacion_reserva)').Trim()
     if (-not $plCliente) { $plCliente = 'confirmacion_reserva' }
     $plEquipo = (Read-Host 'Plantilla para el equipo (Enter = aviso_reserva_equipo)').Trim()
     if (-not $plEquipo) { $plEquipo = 'aviso_reserva_equipo' }
     $telEquipo = (Read-Host 'Número de WhatsApp del equipo que recibe el aviso, ej. +56912345678').Trim() -replace '\D', ''
 }
-if ($metaId -and -not $metaToken) { throw 'Falta el token de Meta.' }
 
-if (-not ($smtpUser -or $destinos -or $waTel -or $metaId)) { Write-Host 'No hay cambios.'; exit 0 }
+if (-not ($smtpUser -or $destinos -or $waTel -or $metaId -or $metaToken)) { Write-Host 'No hay cambios.'; exit 0 }
 if ($smtpUser -and -not $smtpPass) { throw 'Falta la contraseña de aplicación.' }
 
 # Los valores viajan por la entrada estándar de SSH (no quedan en la línea de comandos).

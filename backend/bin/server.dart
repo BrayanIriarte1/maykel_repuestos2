@@ -1186,11 +1186,8 @@ void main(List<String> args) async {
       final stock = r[10] as int;
       final agotado = r[11] as bool;
       return {
+        // Los códigos internos (SKU / OEM) no se exponen al público: solo el panel los ve.
         'id': r[0],
-        'sku': r[1],
-        'codigo': r[1],
-        'codigo_interno': r[1],
-        'codigo_oem': r[2],
         'nombre': r[3],
         'descripcion': r[4] ?? '',
         'categoria_id': r[5],
@@ -1359,7 +1356,9 @@ void main(List<String> args) async {
 
     // Restricción Cap. 5.1.2 del Informe:
     // "Una reserva web no descuenta inventario físico de forma automática. Queda Pendiente de confirmación".
+    // Con código (para el equipo) y sin código (para el cliente: web, PDF, correo y WhatsApp).
     final lineasNotificacion = <String>[];
+    final lineasCliente = <String>[];
     final itemsRespuesta = <Map<String, dynamic>>[];
     final result = await db.conn.runTx((tx) async {
       final resCabecera = await tx.execute(
@@ -1415,6 +1414,7 @@ void main(List<String> args) async {
         primeraCantidad = cant;
         primerProdId = prodId;
         lineasNotificacion.add('$primerProductoNombre ($primerSku) x$cant');
+        lineasCliente.add('$primerProductoNombre x$cant');
         itemsRespuesta.add({'sku': primerSku, 'nombre': primerProductoNombre, 'cantidad': cant});
 
         await tx.execute(
@@ -1453,13 +1453,15 @@ void main(List<String> args) async {
     // automática, RF03) y se reutiliza como adjunto del correo (RF04).
     Uint8List? pdf;
     try {
-      pdf = await generarPdfReserva(result, lineasNotificacion);
+      pdf = await generarPdfReserva(result, lineasCliente);
     } catch (e) {
       print('⚠️ No se pudo generar el PDF (${result['folio']}): $e');
     }
 
     // Envío en segundo plano: no retrasa ni rompe la respuesta al cliente (RNF06).
-    Notificador(db.env).notificarReserva(result, lineasNotificacion, pdfListo: pdf).then((n) {
+    Notificador(db.env)
+        .notificarReserva(result, lineasNotificacion, lineasCliente: lineasCliente, pdfListo: pdf)
+        .then((n) {
       db.conn.execute(
         Sql.named(
             'UPDATE reservas SET notificado_whatsapp=@w, notificado_email=@e WHERE id=@id'),
@@ -1471,8 +1473,15 @@ void main(List<String> args) async {
       );
     }).catchError((Object e) => print('⚠️ Notificación falló: $e'));
 
+    // La respuesta pública no incluye los códigos internos de los productos.
+    final publica = Map<String, dynamic>.from(result)
+      ..remove('sku')
+      ..['items'] = [
+        for (final i in (result['items'] as List))
+          {'nombre': (i as Map)['nombre'], 'cantidad': i['cantidad']},
+      ];
     return _jsonResponse({
-      ...result,
+      ...publica,
       if (pdf != null) 'pdf_base64': base64Encode(pdf),
     }, status: 201);
   });

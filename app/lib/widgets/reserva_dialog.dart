@@ -180,7 +180,7 @@ class _ReservaDialogState extends State<_ReservaDialog> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                Text('${p.sku} · ${p.stock} disponibles',
+                Text('${p.stock} disponibles',
                     style: const TextStyle(color: AppColors.steel, fontSize: 11.5)),
               ],
             ),
@@ -302,8 +302,8 @@ class _ReservaDialogState extends State<_ReservaDialog> {
     final fechaStr =
         '${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')}/${fecha.year}';
     final detalle = r.items.isEmpty
-        ? '${r.producto} (${r.sku}) x${r.cantidad}'
-        : r.items.map((i) => '${i.nombre} (${i.sku}) x${i.cantidad}').join('\n');
+        ? '${r.producto} x${r.cantidad}'
+        : r.items.map((i) => '${i.nombre} x${i.cantidad}').join('\n');
 
     final waTexto = Uri.encodeComponent(
       'Hola, quiero confirmar mi reserva en Maykel Repuestos:\n'
@@ -335,8 +335,8 @@ class _ReservaDialogState extends State<_ReservaDialog> {
               _ticketRow('Cliente', r.nombre),
               const Divider(height: 18),
               for (final i in r.items)
-                _ticketRow('${i.nombre} · ${i.sku}', 'x${i.cantidad}'),
-              if (r.items.isEmpty) _ticketRow(r.sku, 'x${r.cantidad}'),
+                _ticketRow(i.nombre, 'x${i.cantidad}'),
+              if (r.items.isEmpty) _ticketRow(r.producto, 'x${r.cantidad}'),
             ],
           ),
         ),

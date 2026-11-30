@@ -421,10 +421,6 @@ class _Diapositiva extends StatelessWidget {
                     icon: const Icon(Icons.event_available, size: 18),
                     label: const Text('Agregar a reserva'),
                   ),
-                  const SizedBox(width: 12),
-                  Text(producto.sku,
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 11, fontFamily: 'monospace')),
                 ],
               ),
             ],

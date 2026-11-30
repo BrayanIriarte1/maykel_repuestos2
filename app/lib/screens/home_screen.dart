@@ -802,7 +802,7 @@ class _HomeScreenState extends State<HomeScreen> {
         label: 'WhatsApp',
         onPressed: () => launchUrl(
           Uri.parse('https://wa.me/${SiteContent.actual.contactoWhatsapp}?text='
-              '${Uri.encodeComponent('Hola, me interesa ${p.nombre} (${p.sku}). ¿Cuándo vuelve a haber stock?')}'),
+              '${Uri.encodeComponent('Hola, me interesa ${p.nombre}. ¿Cuándo vuelve a haber stock?')}'),
           mode: LaunchMode.externalApplication,
         ),
       ),
@@ -1711,7 +1711,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 fontWeight: FontWeight.w900)),
         const SizedBox(height: 10),
         Text(
-          'Busca por nombre, código o vehículo. El stock se sincroniza con el local cada 30 minutos.',
+          'Busca por nombre, marca o vehículo. El stock se sincroniza con el local cada 30 minutos.',
           style: TextStyle(color: Colors.white.withValues(alpha: 0.62), fontSize: esAngosto ? 13.5 : 15, height: 1.45),
         ),
       ],

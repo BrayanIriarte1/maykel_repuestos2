@@ -109,12 +109,6 @@ class ProductCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: 10,
-                      top: 10,
-                      right: compacta ? 10 : 110,
-                      child: Align(alignment: Alignment.centerLeft, child: CodigoCopiable(sku: p.sku)),
-                    ),
                     if (!compacta)
                       Positioned(right: 10, top: 10, child: _EstadoPill(texto: n.texto, color: n.color)),
                     Positioned(

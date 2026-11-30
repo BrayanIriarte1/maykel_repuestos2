@@ -707,7 +707,7 @@ class ContenidoSitio {
       serviciosTitulo: 'Servicios',
       catalogoKicker: 'CATÁLOGO',
       catalogoTitulo: 'Busca tu repuesto',
-      catalogoBusquedaHint: 'Buscar por nombre, marca o SKU...',
+      catalogoBusquedaHint: 'Buscar por nombre, marca o modelo...',
       contactoKicker: 'CONTACTO',
       contactoTitulo: 'Habla con nosotros',
       footerDerechos: 'Maykel Repuestos. Todos los derechos reservados.',

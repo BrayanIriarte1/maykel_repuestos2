@@ -281,7 +281,10 @@ Maykel Repuestos 2
   /// Nunca lanza: un fallo de mensajería no debe romper la reserva del cliente.
   Future<ResultadoNotificacion> notificarReserva(
       Map<String, dynamic> reserva, List<String> lineas,
-      {Uint8List? pdfListo}) async {
+      {List<String>? lineasCliente, Uint8List? pdfListo}) async {
+    // [lineas] lleva los códigos internos (aviso al equipo); al cliente se le
+    // envían solo nombre y cantidad.
+    final lineasPublicas = lineasCliente ?? lineas;
     final texto = _resumen(reserva, lineas);
     var okWa = false;
     var okMail = false;
@@ -292,7 +295,7 @@ Maykel Repuestos 2
         try {
           await _enviarWhatsapp(telefonoCliente,
               plantilla: _plantillaCliente,
-              parametros: ['${reserva['nombre']}', '${reserva['folio']}', _repuestosEnLinea(lineas)]);
+              parametros: ['${reserva['nombre']}', '${reserva['folio']}', _repuestosEnLinea(lineasPublicas)]);
           okWa = true;
         } catch (e) {
           print('⚠️ WhatsApp al cliente falló (${reserva['folio']}): $e');
@@ -328,7 +331,7 @@ Maykel Repuestos 2
       }
     }
     try {
-      final pdf = pdfListo ?? await generarPdfReserva(reserva, lineas);
+      final pdf = pdfListo ?? await generarPdfReserva(reserva, lineasPublicas);
       okMail = await _enviarEmail('Nueva reserva ${reserva['folio']}', texto,
           pdf: pdf, nombrePdf: '${reserva['folio']}.pdf');
       // Confirmación al cliente con su comprobante; si falla no afecta al aviso interno.
@@ -341,7 +344,7 @@ Maykel Repuestos 2
               'Recibimos tu reserva ${reserva['folio']}. Adjuntamos tu comprobante en PDF.\n'
               'Un ejecutivo confirmará la disponibilidad y te avisará por WhatsApp o correo cuando '
               'puedas retirar en Vargas #2275, Calama.\n\n'
-              'Repuestos:\n${lineas.map((l) => '- $l').join('\n')}\n\n'
+              'Repuestos:\n${lineasPublicas.map((l) => '- $l').join('\n')}\n\n'
               'Este comprobante no constituye una venta ni un cobro.\n'
               'Maykel Repuestos 2',
               pdf: pdf,

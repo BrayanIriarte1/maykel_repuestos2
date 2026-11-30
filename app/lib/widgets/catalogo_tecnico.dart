@@ -23,19 +23,6 @@ String milesCL(int n) {
   return b.toString();
 }
 
-/// Copia el código del repuesto y lo avisa.
-void copiarCodigo(BuildContext context, String sku) {
-  Clipboard.setData(ClipboardData(text: sku));
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text('Código $sku copiado'),
-      duration: const Duration(seconds: 2),
-      behavior: SnackBarBehavior.floating,
-      width: 280,
-    ));
-}
-
 // ---------------------------------------------------------------------------
 // Fondo «plano técnico»: cuadrícula fina, marcas de cota y un resplandor.
 // Se pinta una sola vez (RepaintBoundary) y no se anima.
@@ -319,7 +306,7 @@ class _BuscadorTecnicoState extends State<BuscadorTecnico> {
     'bujía MG 3',
     'amortiguador JAC',
     'batería 100A',
-    'código OEM o SKU',
+    'filtro de aire Chery',
     'correa de distribución Haval',
   ];
   final _foco = FocusNode();
@@ -1001,8 +988,6 @@ class _FilaRepuestoState extends State<FilaRepuesto> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                Flexible(child: _CodigoCopiable(sku: p.sku, claro: true)),
-                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     p.categoria.isEmpty ? 'General' : p.categoria,
@@ -1049,51 +1034,3 @@ class _FilaRepuestoState extends State<FilaRepuesto> {
   }
 }
 
-/// SKU en tipografía de código; al tocarlo se copia.
-class _CodigoCopiable extends StatelessWidget {
-  final String sku;
-  final bool claro;
-  const _CodigoCopiable({required this.sku, this.claro = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Copiar código',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(7),
-        onTap: () => copiarCodigo(context, sku),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          decoration: BoxDecoration(
-            color: claro ? AppColors.paper : Colors.black.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(7),
-            border: claro ? Border.all(color: AppColors.paper2) : null,
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(
-              child: Text(sku,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: claro ? AppColors.char : Colors.white)),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.content_copy_rounded, size: 11, color: claro ? AppColors.steel : Colors.white70),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-/// Versión pública para las tarjetas.
-class CodigoCopiable extends StatelessWidget {
-  final String sku;
-  const CodigoCopiable({super.key, required this.sku});
-
-  @override
-  Widget build(BuildContext context) => _CodigoCopiable(sku: sku);
-}

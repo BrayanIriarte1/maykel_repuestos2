@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api_service.dart';
 import '../config.dart';
 import '../models.dart';
+import '../widgets/efectos.dart';
 
 /// Muestra el aviso legal, leído desde SiteContent.actual (lo que haya
 /// cargado la pantalla anterior). Vuelve a pedirlo al backend por si el
@@ -16,10 +17,20 @@ class AvisoLegalScreen extends StatefulWidget {
 }
 
 class _AvisoLegalScreenState extends State<AvisoLegalScreen> {
+  // Controlador propio: con él las flechas, Re Pág / Av Pág, Espacio, Inicio y
+  // Fin mueven esta página (igual que la portada).
+  final _scroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
     _refrescar();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _refrescar() async {
@@ -42,7 +53,10 @@ class _AvisoLegalScreenState extends State<AvisoLegalScreen> {
         title: const Text('Aviso legal — Maykel Repuestos'),
         foregroundColor: Colors.white,
       ),
-      body: SingleChildScrollView(
+      body: DesplazamientoConTeclado(
+        controller: _scroll,
+        child: SingleChildScrollView(
+        controller: _scroll,
         padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
         child: Center(
           child: ConstrainedBox(
@@ -107,6 +121,7 @@ class _AvisoLegalScreenState extends State<AvisoLegalScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

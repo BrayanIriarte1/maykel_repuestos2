@@ -200,13 +200,13 @@ class PillEstado extends StatelessWidget {
 /// del local). Si se agrega una foto real de la sucursal en
 /// assets/images/local_maykel2.jpg (y en pubspec.yaml), basta cambiarla aquí.
 class FondosPanel {
-  static const inicio = 'assets/images/repuestos/aceites.jpg';
-  static const catalogo = 'assets/images/repuestos/filtro_aire.jpg';
-  static const stock = 'assets/images/repuestos/bateria.jpg';
-  static const reservas = 'assets/images/repuestos/frenos.jpg';
-  static const usuarios = 'assets/images/repuestos/encendido.jpg';
-  static const analitica = 'assets/images/repuestos/luces.jpg';
-  static const configuracion = 'assets/images/repuestos/radiador.jpg';
+  static const inicio = 'assets/images/repuestos/aceites.webp';
+  static const catalogo = 'assets/images/repuestos/filtro_aire.webp';
+  static const stock = 'assets/images/repuestos/bateria.webp';
+  static const reservas = 'assets/images/repuestos/frenos.webp';
+  static const usuarios = 'assets/images/repuestos/encendido.webp';
+  static const analitica = 'assets/images/repuestos/luces.webp';
+  static const configuracion = 'assets/images/repuestos/radiador.webp';
 }
 
 class AdminHero extends StatelessWidget {

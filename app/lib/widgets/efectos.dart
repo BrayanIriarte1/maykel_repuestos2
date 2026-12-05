@@ -31,6 +31,50 @@ bool enPantalla(BuildContext context) {
   return arriba < alto && arriba + box.size.height > 0;
 }
 
+/// Avisa cuando un widget entra o sale de la pantalla al hacer scroll, para
+/// DETENER sus animaciones continuas mientras no se ve.
+///
+/// Importante en Flutter Web: un Ticker o AnimationController en marcha pide un
+/// cuadro nuevo en cada refresco aunque no cambie nada, y cada cuadro vuelve a
+/// componer la escena completa. Con solo "no mover" el contenido fuera de
+/// pantalla el navegador seguía ocupado ~40 % en reposo; detenerlos lo deja en 0.
+mixin PausaFueraDePantalla<T extends StatefulWidget> on State<T> {
+  ScrollPosition? _posicionVigilada;
+  bool _visibleEnPantalla = false;
+
+  /// true mientras el widget está (aunque sea en parte) a la vista.
+  bool get visibleEnPantalla => _visibleEnPantalla;
+
+  /// Se llama solo cuando cambia la visibilidad (no en cada scroll).
+  void alCambiarVisibilidad(bool visible);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final pos = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    if (!identical(pos, _posicionVigilada)) {
+      _posicionVigilada?.removeListener(_revisarVisibilidad);
+      _posicionVigilada = pos?..addListener(_revisarVisibilidad);
+    }
+    // El tamaño y la posición se conocen recién después del primer cuadro.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revisarVisibilidad());
+  }
+
+  void _revisarVisibilidad() {
+    if (!mounted) return;
+    final visible = enPantalla(context);
+    if (visible == _visibleEnPantalla) return;
+    _visibleEnPantalla = visible;
+    alCambiarVisibilidad(visible);
+  }
+
+  @override
+  void dispose() {
+    _posicionVigilada?.removeListener(_revisarVisibilidad);
+    super.dispose();
+  }
+}
+
 /// false cuando la pestaña del navegador está oculta o minimizada.
 /// Los refrescos automáticos lo usan para no pedir datos que nadie está viendo.
 bool pestanaVisible() {

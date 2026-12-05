@@ -161,6 +161,22 @@ class ApiService {
     );
   }
 
+  /// Hasta [por] productos disponibles de cada categoría, en UNA sola petición
+  /// (antes eran 10 peticiones, una por categoría, al abrir la página).
+  Future<List<Repuesto>> getVariados(List<String> categorias, {int por = 10}) async {
+    if (categorias.isEmpty) return const [];
+    final resp = await http.get(_uri('/api/catalogo/variados', {
+      'categorias': categorias.join('|'),
+      'por': '$por',
+    }));
+    if (resp.statusCode != 200) {
+      throw ApiException('No se pudieron cargar los productos destacados.');
+    }
+    return (jsonDecode(resp.body) as List)
+        .map((e) => Repuesto.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   /// Filtro jerárquico Marca -> Modelo y categorías más relevantes, con cantidad de productos.
   Future<({List<(String, int)> marcas, List<(String, int)> modelos, List<(String, int)> categorias})>
       getFiltrosCatalogo({String? marca}) async {

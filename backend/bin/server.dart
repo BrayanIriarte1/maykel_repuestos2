@@ -724,6 +724,39 @@ Middleware _authSoloAdmin() {
   };
 }
 
+/// Columnas del catálogo público, en el orden que espera [_productoPublico].
+const _columnasCatalogo = '''
+        p.id, p.codigo_interno, p.codigo_oem, p.nombre, p.descripcion_tecnica,
+        p.categoria_id, COALESCE(c.nombre, 'General') AS categoria_nombre,
+        p.marca_referencia, p.modelo_referencia, p.imagen_url, p.stock_actual,
+        p.es_agotado, p.es_insumo_faena, p.ultima_sincronizacion''';
+
+/// Producto tal como lo ve el público (catálogo y destacados).
+/// Por RF01 y HU-01 el precio va oculto (0 referencial para compatibilidad de parseo en models.dart).
+Map<String, dynamic> _productoPublico(ResultRow r) {
+  final stock = r[10] as int;
+  final agotado = r[11] as bool;
+  return {
+    // Los códigos internos (SKU / OEM) no se exponen al público: solo el panel los ve.
+    'id': r[0],
+    'nombre': r[3],
+    'descripcion': r[4] ?? '',
+    'categoria_id': r[5],
+    'categoria': r[6],
+    'marca': r[7] ?? 'General',
+    'modelo': r[8] ?? 'Compatible',
+    'precio': 0, // Política de Precios Ocultos (HU-01)
+    'precio_oculto': true,
+    'imagen_url': r[9],
+    'stock': stock,
+    'disponible': !agotado,
+    'estado_stock': agotado ? 'Agotado' : 'Disponible',
+    'es_insumo_faena': r[12],
+    'es_ejemplo': false,
+    'ultima_sincronizacion': (r[13] as DateTime?)?.toIso8601String(),
+  };
+}
+
 void main(List<String> args) async {
   await db.init();
   await db.migrar(_dirBackend);
@@ -1146,21 +1179,7 @@ void main(List<String> args) async {
     }
 
     final sql = '''
-      SELECT DISTINCT
-        p.id,
-        p.codigo_interno,
-        p.codigo_oem,
-        p.nombre,
-        p.descripcion_tecnica,
-        p.categoria_id,
-        COALESCE(c.nombre, 'General') AS categoria_nombre,
-        p.marca_referencia,
-        p.modelo_referencia,
-        p.imagen_url,
-        p.stock_actual,
-        p.es_agotado,
-        p.es_insumo_faena,
-        p.ultima_sincronizacion
+      SELECT DISTINCT $_columnasCatalogo
       $desde
       WHERE $whereClause
       ORDER BY p.es_agotado ASC, p.nombre ASC, p.id ASC
@@ -1192,29 +1211,7 @@ void main(List<String> args) async {
     }
 
     // Por RF01 y HU-01: Precio oculto en catálogo público (se envía 0 referencial para compatibilidad de parseo en models.dart)
-    final productos = rows.map((r) {
-      final stock = r[10] as int;
-      final agotado = r[11] as bool;
-      return {
-        // Los códigos internos (SKU / OEM) no se exponen al público: solo el panel los ve.
-        'id': r[0],
-        'nombre': r[3],
-        'descripcion': r[4] ?? '',
-        'categoria_id': r[5],
-        'categoria': r[6],
-        'marca': r[7] ?? 'General',
-        'modelo': r[8] ?? 'Compatible',
-        'precio': 0, // Política de Precios Ocultos (HU-01)
-        'precio_oculto': true,
-        'imagen_url': r[9],
-        'stock': stock,
-        'disponible': !agotado,
-        'estado_stock': agotado ? 'Agotado' : 'Disponible',
-        'es_insumo_faena': r[12],
-        'es_ejemplo': false,
-        'ultima_sincronizacion': (r[13] as DateTime?)?.toIso8601String(),
-      };
-    }).toList();
+    final productos = rows.map(_productoPublico).toList();
 
     if (limite != null && limite > 0) {
       // Sin resultados: sugiere productos parecidos (tolera errores de tipeo con pg_trgm).
@@ -1246,6 +1243,39 @@ void main(List<String> args) async {
 
   router.get('/api/productos', manejarConsultaCatalogo);
   router.get('/api/repuestos', manejarConsultaCatalogo);
+
+  // Destacados variados para los carruseles de la portada: hasta ?por= productos
+  // disponibles de cada categoría de ?categorias=A|B|C, en UNA consulta (antes el
+  // sitio hacía una petición por categoría). Mismo orden que /api/repuestos.
+  router.get('/api/catalogo/variados', (Request req) async {
+    final qp = req.url.queryParameters;
+    final categorias = (qp['categorias'] ?? '')
+        .split('|')
+        .map((c) => c.trim().toLowerCase())
+        .where((c) => c.isNotEmpty && c.length <= 80)
+        .toSet()
+        .take(12)
+        .toList();
+    if (categorias.isEmpty) return _jsonResponse(<Object>[]);
+    final por = (int.tryParse(qp['por'] ?? '') ?? 10).clamp(1, 20);
+    final rows = await db.conn.execute(
+      Sql.named('''
+        SELECT $_columnasCatalogo
+        FROM (
+          SELECT p.*, ROW_NUMBER() OVER (
+                   PARTITION BY p.categoria_id ORDER BY p.es_agotado ASC, p.nombre ASC, p.id ASC) AS n
+          FROM productos p JOIN categorias c ON c.id = p.categoria_id
+          WHERE p.estado_catalogo = 'PUBLICADO' AND p.stock_actual > 0
+            AND lower(c.nombre) = ANY(@cats::text[])
+        ) p
+        JOIN categorias c ON c.id = p.categoria_id
+        WHERE p.n <= @por
+        ORDER BY c.nombre ASC, p.n ASC
+      '''),
+      parameters: {'cats': categorias, 'por': por},
+    );
+    return _jsonResponse(rows.map(_productoPublico).toList());
+  });
 
   // Filtro jerárquico Marca -> Modelo con conteos, calculado sobre lo publicado.
   router.get('/api/catalogo/filtros', (Request req) async {

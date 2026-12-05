@@ -44,7 +44,7 @@ const List<(List<String>, String)> _reglasImagen = [
 String? imagenReferencial(String categoria, String nombre) {
   for (final texto in [_norm(categoria), _norm(nombre)]) {
     for (final r in _reglasImagen) {
-      if (r.$1.any(texto.contains)) return 'assets/images/repuestos/${r.$2}.jpg';
+      if (r.$1.any(texto.contains)) return 'assets/images/repuestos/${r.$2}.webp';
     }
   }
   return null;
@@ -146,11 +146,13 @@ class Marquesina extends StatefulWidget {
   State<Marquesina> createState() => _MarquesinaState();
 }
 
-class _MarquesinaState extends State<Marquesina> with SingleTickerProviderStateMixin {
-  final _ctrl = ScrollController();
+class _MarquesinaState extends State<Marquesina>
+    with SingleTickerProviderStateMixin, PausaFueraDePantalla {
   late final Ticker _ticker;
   Duration _ultimo = Duration.zero;
-  final bool _pausa = false;
+  final _desplazamiento = ValueNotifier<double>(0);
+  final _claveTira = GlobalKey();
+  double _anchoTira = 0;
 
   @override
   void initState() {
@@ -158,34 +160,77 @@ class _MarquesinaState extends State<Marquesina> with SingleTickerProviderStateM
     _ticker = createTicker((t) {
       final dt = (t - _ultimo).inMicroseconds / 1e6;
       _ultimo = t;
-      if (_pausa || !_ctrl.hasClients || !_ctrl.position.hasContentDimensions) return;
-      // Fuera de pantalla no se mueve: ahorra CPU y batería en el celular.
-      if (!enPantalla(context)) return;
-      _ctrl.jumpTo(_ctrl.offset + widget.velocidad * dt.clamp(0, 0.1));
+      if (_anchoTira <= 0) return;
+      _desplazamiento.value =
+          (_desplazamiento.value + widget.velocidad * dt.clamp(0, 0.05)) % _anchoTira;
     })..start();
+    _ticker.muted = true; // corre solo mientras se ve (PausaFueraDePantalla)
+    WidgetsBinding.instance.addPostFrameCallback((_) => _medirTira());
+  }
+
+  /// Ancho de una vuelta completa de avisos (se mide una vez ya dibujada).
+  void _medirTira() {
+    if (!mounted) return;
+    final ancho = _claveTira.currentContext?.size?.width ?? 0;
+    if (ancho > 0 && ancho != _anchoTira) setState(() => _anchoTira = ancho);
+  }
+
+  @override
+  void alCambiarVisibilidad(bool visible) => _ticker.muted = !visible;
+
+  @override
+  void didUpdateWidget(covariant Marquesina oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items != widget.items) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _medirTira());
+    }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
-    _ctrl.dispose();
+    _desplazamiento.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
-    // RepaintBoundary: el movimiento solo redibuja la cinta, no toda la página.
+    Widget tira({Key? key}) => Row(
+          key: key,
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final w in widget.items) Center(child: w)],
+        );
+    // Antes: ListView con jumpTo en cada cuadro (re-diseño y redibujo de la
+    // lista ~60 veces por segundo). Ahora la tira se dibuja una vez en su propia
+    // capa y cada cuadro solo la traslada (lo hace la GPU).
     return RepaintBoundary(
       child: Container(
         height: widget.alto,
         color: widget.fondo,
-        child: ListView.builder(
-          controller: _ctrl,
-          scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
-          itemBuilder: (_, i) => Center(child: widget.items[i % widget.items.length]),
-        ),
+        child: LayoutBuilder(builder: (context, c) {
+          final copias = _anchoTira <= 0 ? 2 : (c.maxWidth / _anchoTira).ceil() + 1;
+          return ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _desplazamiento,
+                builder: (_, d, child) => Transform.translate(offset: Offset(-d, 0), child: child),
+                child: RepaintBoundary(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      tira(key: _claveTira),
+                      for (var i = 1; i < copias; i++) tira(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
       ),
     );
   }

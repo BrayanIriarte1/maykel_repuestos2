@@ -3,7 +3,7 @@
    .\desplegar.ps1            -> web + backend
    .\desplegar.ps1 -Web       -> solo el frontend (pantallas, textos, estilos)
    .\desplegar.ps1 -Backend   -> solo el servidor/API (reinicia el servicio)
-   .\desplegar.ps1 -Nginx     -> aplica deploy/nginx_maykel.conf (HTTP/2, cache, gzip)
+   .\desplegar.ps1 -Nginx     -> aplica deploy/nginx_maykel.conf (HTTP/2, cache, Brotli/gzip)
  Requisitos: Flutter y Dart en el PATH y la llave SSH ~/.ssh/maykel_vps.
  Guía completa: docs/DESPLIEGUE.md
 #>
@@ -33,6 +33,8 @@ if ($Web) {
     Ejecutar 'Compilando la web (Flutter)' {
         Push-Location "$raiz\app"; flutter build web --wasm --release --no-web-resources-cdn; Pop-Location
     }
+    # .br de cada archivo (Brotli): se genera aquí, la VPS tiene 1 CPU.
+    Ejecutar 'Precomprimiendo la web (Brotli)' { node "$raiz\deploy\precomprimir_brotli.mjs" "$raiz\app\build\web" }
     Ejecutar 'Empaquetando la web' { tar -czf "$tmp\web.tar.gz" -C "$raiz\app\build" web }
     Ejecutar 'Subiendo la web' { Subir "$tmp\web.tar.gz" '/root/web.tar.gz' }
     Ejecutar 'Instalando la web en el servidor' {
@@ -46,6 +48,10 @@ if ($Web) {
 }
 
 if ($Nginx) {
+    # Módulo de Nginx que entrega los .br precomprimidos (paquete oficial de Ubuntu).
+    Ejecutar 'Asegurando el modulo Brotli de Nginx' {
+        Remoto 'dpkg -s libnginx-mod-http-brotli-static >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q libnginx-mod-http-brotli-static >/dev/null'
+    }
     Ejecutar 'Subiendo la configuracion de Nginx' { Subir "$raiz\deploy\nginx_maykel.conf" '/root/nginx_maykel.conf' }
     Ejecutar 'Aplicando Nginx (con respaldo y vuelta atras si falla)' {
         Remoto 'cp /etc/nginx/sites-available/maykel /etc/nginx/sites-available/maykel.anterior && cp /root/nginx_maykel.conf /etc/nginx/sites-available/maykel && if nginx -t 2>&1; then systemctl reload nginx; else cp /etc/nginx/sites-available/maykel.anterior /etc/nginx/sites-available/maykel; echo "nginx -t fallo: se restauro la configuracion anterior"; exit 1; fi'

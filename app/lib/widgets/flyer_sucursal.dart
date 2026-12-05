@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config.dart';
 import 'portada_extra.dart' show LogoWhatsapp;
 
-const _rutaFlyer = 'assets/images/flyer_sucursal.jpg';
+const _rutaFlyer = 'assets/images/flyer_sucursal.webp';
 
 /// WhatsApp de la casa matriz (Vargas #2228), el que aparece en el flyer.
 const _whatsappCasaMatriz = '56973877811';

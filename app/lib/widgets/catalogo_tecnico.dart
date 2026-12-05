@@ -236,9 +236,25 @@ class PuntoVivo extends StatefulWidget {
   State<PuntoVivo> createState() => _PuntoVivoState();
 }
 
-class _PuntoVivoState extends State<PuntoVivo> with SingleTickerProviderStateMixin {
+class _PuntoVivoState extends State<PuntoVivo>
+    with SingleTickerProviderStateMixin, PausaFueraDePantalla {
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  // El halo solo cambia escala y opacidad: se anima sin reconstruir widgets ni
+  // recalcular el diseño en cada cuadro (antes eran dos Container nuevos por cuadro).
+  late final Animation<double> _escala = Tween(begin: 1.0, end: 2.6).animate(_c);
+  late final Animation<double> _opacidad = Tween(begin: 0.45, end: 0.0).animate(_c);
+
+  /// Late solo mientras se ve: fuera de pantalla no pide cuadros.
+  @override
+  void alCambiarVisibilidad(bool visible) {
+    if (visible) {
+      _c.repeat();
+    } else {
+      _c.stop();
+    }
+  }
 
   @override
   void dispose() {
@@ -249,28 +265,24 @@ class _PuntoVivoState extends State<PuntoVivo> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final t = widget.tam;
+    final circulo = DecoratedBox(
+      decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
+    );
     return RepaintBoundary(
       child: SizedBox(
         width: t * 2.6,
         height: t * 2.6,
-        child: AnimatedBuilder(
-          animation: _c,
-          builder: (_, __) => Stack(alignment: Alignment.center, children: [
-            Container(
-              width: t + t * 1.6 * _c.value,
-              height: t + t * 1.6 * _c.value,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: widget.color.withValues(alpha: 0.45 * (1 - _c.value)),
-              ),
+        child: Stack(alignment: Alignment.center, children: [
+          SizedBox(
+            width: t,
+            height: t,
+            child: FadeTransition(
+              opacity: _opacidad,
+              child: ScaleTransition(scale: _escala, child: circulo),
             ),
-            Container(
-              width: t,
-              height: t,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
-            ),
-          ]),
-        ),
+          ),
+          SizedBox(width: t, height: t, child: circulo),
+        ]),
       ),
     );
   }
@@ -317,7 +329,8 @@ class _BuscadorTecnicoState extends State<BuscadorTecnico> {
   void initState() {
     super.initState();
     _rotar = Timer.periodic(const Duration(milliseconds: 2800), (_) {
-      if (mounted && widget.controller.text.isEmpty && !_foco.hasFocus) {
+      // Fuera de pantalla no rota: cada cambio anima el texto y pide cuadros.
+      if (mounted && widget.controller.text.isEmpty && !_foco.hasFocus && enPantalla(context)) {
         setState(() => _ejemplo = (_ejemplo + 1) % _ejemplos.length);
       }
     });

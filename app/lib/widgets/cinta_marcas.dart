@@ -3,12 +3,14 @@ import 'package:flutter/scheduler.dart';
 
 import '../config.dart';
 import 'diseno.dart' show logoDeMarca;
-import 'efectos.dart' show enPantalla;
+import 'efectos.dart' show PausaFueraDePantalla;
 
 /// Cinta de logos que se desplaza sola de lado a lado (estilo "marcas que nos respaldan").
 /// Se pausa al pasar el mouse y cada logo se puede tocar para filtrar el catálogo.
 ///
-/// Pensada para ser liviana en celulares: solo se mueve cuando está en pantalla,
+/// Pensada para ser liviana en celulares: su reloj se DETIENE fuera de pantalla
+/// y con el mouse encima (antes solo dejaba de mover, pero seguía pidiendo un
+/// cuadro por refresco y mantenía el navegador ocupado),
 /// se redibuja aislada del resto (RepaintBoundary) y el difuminado de los bordes
 /// es un degradado encima, no una máscara (que obligaría a recomponer cada cuadro).
 class CintaMarcas extends StatefulWidget {
@@ -37,7 +39,8 @@ class CintaMarcas extends StatefulWidget {
   State<CintaMarcas> createState() => _CintaMarcasState();
 }
 
-class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStateMixin {
+class _CintaMarcasState extends State<CintaMarcas>
+    with SingleTickerProviderStateMixin, PausaFueraDePantalla {
   late final Ticker _ticker;
   final _desplazamiento = ValueNotifier<double>(0);
   Duration _ultimo = Duration.zero;
@@ -51,11 +54,19 @@ class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStat
     _ticker = createTicker((t) {
       final dt = (t - _ultimo).inMicroseconds / 1e6;
       _ultimo = t;
-      if (_pausada || _anchoTira <= 0 || !enPantalla(context)) return;
+      if (_anchoTira <= 0) return;
+      // dt acotado: al reanudar no "salta" lo que avanzó el reloj mientras estuvo detenido.
       _desplazamiento.value =
-          (_desplazamiento.value + widget.velocidad * dt.clamp(0, 0.1)) % _anchoTira;
+          (_desplazamiento.value + widget.velocidad * dt.clamp(0, 0.05)) % _anchoTira;
     })..start();
+    _ticker.muted = true; // arranca cuando se sepa que está a la vista
   }
+
+  /// Corre solo si se ve y no tiene el mouse encima.
+  void _actualizarMarcha() => _ticker.muted = _pausada || !visibleEnPantalla;
+
+  @override
+  void alCambiarVisibilidad(bool visible) => _actualizarMarcha();
 
   @override
   void dispose() {
@@ -86,8 +97,14 @@ class _CintaMarcasState extends State<CintaMarcas> with SingleTickerProviderStat
         );
 
     return MouseRegion(
-      onEnter: (_) => _pausada = true,
-      onExit: (_) => _pausada = false,
+      onEnter: (_) {
+        _pausada = true;
+        _actualizarMarcha();
+      },
+      onExit: (_) {
+        _pausada = false;
+        _actualizarMarcha();
+      },
       child: SizedBox(
         height: alto,
         child: LayoutBuilder(builder: (context, c) {

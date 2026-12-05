@@ -114,8 +114,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_refrescando || _cargandoCat) return;
     setState(() => _refrescando = true);
     try {
-      final estado = await ApiService.instance.getEstadoInventario();
-      final r = await ApiService.instance.getRepuestosPagina(
+      // Las tres consultas son independientes: van en paralelo (antes, una tras otra).
+      final estadoF = ApiService.instance.getEstadoInventario();
+      final rF = ApiService.instance.getRepuestosPagina(
         buscar: _busqueda.trim(),
         categoria: _categoria,
         marca: _marca,
@@ -124,7 +125,10 @@ class _HomeScreenState extends State<HomeScreen> {
         pagina: _pagina,
         limite: _porPagina,
       );
-      final pool = await ApiService.instance.getRepuestosPagina(limite: 200, soloDisponibles: true);
+      final poolF = ApiService.instance.getRepuestosPagina(limite: 200, soloDisponibles: true);
+      final estado = await estadoF;
+      final r = await rF;
+      final pool = await poolF;
       if (!mounted) return;
       setState(() {
         _estadoInv = estado;
@@ -153,12 +157,18 @@ class _HomeScreenState extends State<HomeScreen> {
       _cargando = true;
       _error = null;
     });
+    // Filtros y página del catálogo no dependen del grupo de destacados: se
+    // piden a la vez (antes esperaban a que llegara, una cadena de 4 viajes).
+    _cargarFiltros();
+    _buscarCatalogo();
     try {
       final pool = await ApiService.instance
           .getRepuestosPagina(limite: 200, soloDisponibles: true);
       if (!mounted) return;
       setState(() {
-        _productos = pool.items;
+        // Si los "variados" llegaron antes, se conservan al final sin repetir.
+        final ids = pool.items.map((p) => p.id).toSet();
+        _productos = [...pool.items, ..._productos.where((p) => !ids.contains(p.id))];
         _cargando = false;
       });
     } catch (e) {
@@ -168,14 +178,14 @@ class _HomeScreenState extends State<HomeScreen> {
         _cargando = false;
       });
     }
-    _cargarFiltros();
-    _buscarCatalogo();
   }
 
   Future<void> _cargarFiltros() async {
     try {
-      final f = await ApiService.instance.getFiltrosCatalogo(marca: _marca);
-      final cats = await ApiService.instance.getCategorias();
+      final fF = ApiService.instance.getFiltrosCatalogo(marca: _marca);
+      final catsF = ApiService.instance.getCategorias();
+      final f = await fF;
+      final cats = await catsF;
       if (!mounted) return;
       setState(() {
         _marcas = f.marcas;
@@ -196,12 +206,12 @@ class _HomeScreenState extends State<HomeScreen> {
       final cats = _categoriasConteo
           .where((c) => imagenReferencial(c.$1, '') != null)
           .take(10)
-          .map((c) => c.$1);
-      final listas = await Future.wait(cats.map((c) => ApiService.instance
-          .getRepuestosPagina(categoria: c, soloDisponibles: true, limite: 10)));
+          .map((c) => c.$1)
+          .toList();
+      final variados = await ApiService.instance.getVariados(cats, por: 10);
       if (!mounted) return;
       final ids = _productos.map((p) => p.id).toSet();
-      final nuevos = [for (final l in listas) ...l.items.where((p) => !ids.contains(p.id))];
+      final nuevos = variados.where((p) => !ids.contains(p.id)).toList();
       if (nuevos.isNotEmpty) setState(() => _productos = [..._productos, ...nuevos]);
     } catch (_) {
       // Opcional: sin esto los carruseles usan el grupo original.
@@ -1568,17 +1578,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 12),
             // Barra fina de progreso: los resultados anteriores siguen a la vista.
+            // Solo existe mientras carga: una barra indeterminada oculta con
+            // opacidad 0 seguía animándose y pedía cuadros sin parar (CPU en reposo).
             SizedBox(
               height: 3,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 200),
-                opacity: recargando ? 1 : 0,
-                child: const LinearProgressIndicator(
-                  color: AppColors.red,
-                  backgroundColor: Colors.transparent,
-                  borderRadius: BorderRadius.all(Radius.circular(3)),
-                ),
-              ),
+              child: recargando
+                  ? const LinearProgressIndicator(
+                      color: AppColors.red,
+                      backgroundColor: Colors.transparent,
+                      borderRadius: BorderRadius.all(Radius.circular(3)),
+                    )
+                  : null,
             ),
             const SizedBox(height: 14),
             LayoutBuilder(builder: (context, c) {

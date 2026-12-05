@@ -15,14 +15,32 @@ class ApiException implements Exception {
   String toString() => mensaje;
 }
 
+/// Mensaje cuando no hay respuesta del servidor (sin red, corte o espera excesiva).
+const _msgSinConexion =
+    'No pudimos conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.';
+
 /// Cliente HTTP que detecta cuándo el servidor rechaza la sesión (401 en una
 /// petición con credenciales) y avisa a la app para volver al inicio.
+/// También pone un tiempo máximo de espera y convierte los fallos de red en un
+/// [ApiException] con un mensaje claro: así ninguna pantalla queda cargando
+/// para siempre ni muestra textos técnicos como "ClientException".
 class _ClienteApi extends http_pkg.BaseClient {
   final http_pkg.Client _interno = http_pkg.Client();
 
   @override
   Future<http_pkg.StreamedResponse> send(http_pkg.BaseRequest request) async {
-    final resp = await _interno.send(request);
+    // Subir una foto desde un celular puede tardar más que una consulta.
+    final espera = request.url.path.endsWith('/imagen')
+        ? const Duration(minutes: 2)
+        : const Duration(seconds: 30);
+    final http_pkg.StreamedResponse resp;
+    try {
+      resp = await _interno.send(request).timeout(espera);
+    } on TimeoutException {
+      throw ApiException(_msgSinConexion);
+    } on http_pkg.ClientException {
+      throw ApiException(_msgSinConexion);
+    }
     if (resp.statusCode == 401 &&
         request.headers.containsKey('Authorization') &&
         !request.url.path.endsWith('/api/auth/login')) {

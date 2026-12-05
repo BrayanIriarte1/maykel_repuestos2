@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../config.dart';
@@ -88,7 +89,15 @@ class _CarruselProductosState extends State<CarruselProductos> {
       final n = c.maxWidth >= 1300 ? 5 : (c.maxWidth >= 980 ? 4 : (c.maxWidth >= 680 ? 3 : (c.maxWidth >= 460 ? 2 : 1)));
       final ancho = (c.maxWidth - _gap * (n - 1)) / n;
       _paso = (ancho + _gap) * (n > 2 ? n - 1 : 1);
-      return MouseRegion(
+      // En el celular no hay hover: un toque también lo detiene unos 8 s, así no
+      // cambia de producto justo cuando el cliente va a pulsar «Agregar».
+      return Listener(
+        onPointerDown: (e) {
+          if (e.kind != PointerDeviceKind.mouse) {
+            _ultimoHover = DateTime.now().add(const Duration(seconds: 7));
+          }
+        },
+        child: MouseRegion(
         onHover: (_) => _ultimoHover = DateTime.now(),
         child: Stack(
           alignment: Alignment.center,
@@ -117,6 +126,7 @@ class _CarruselProductosState extends State<CarruselProductos> {
             Positioned(left: -18, child: _flecha(Icons.chevron_left, () => _mover(-1))),
             Positioned(right: -18, child: _flecha(Icons.chevron_right, () => _mover(1))),
           ],
+        ),
         ),
       );
     });
@@ -247,6 +257,9 @@ class _HeroCarruselState extends State<HeroCarrusel> {
   final _ctrl = PageController();
   Timer? _timer;
   int _actual = 0;
+  // Tras un toque espera unos segundos: así no cambia de producto justo cuando
+  // el cliente va a pulsar «Agregar a reserva» (en el celular no hay hover).
+  DateTime _quietoHasta = DateTime(0);
 
   @override
   void initState() {
@@ -257,6 +270,7 @@ class _HeroCarruselState extends State<HeroCarrusel> {
         return;
       }
       if (!_ctrl.hasClients || widget.productos.isEmpty || !enPantalla(context)) return;
+      if (DateTime.now().isBefore(_quietoHasta)) return;
       final sig = (_actual + 1) % widget.productos.length;
       _ctrl.animateToPage(sig,
           duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
@@ -287,7 +301,10 @@ class _HeroCarruselState extends State<HeroCarrusel> {
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: PageView.builder(
+          child: Listener(
+            onPointerDown: (_) =>
+                _quietoHasta = DateTime.now().add(const Duration(seconds: 8)),
+            child: PageView.builder(
             controller: _ctrl,
             onPageChanged: (i) => setState(() => _actual = i),
             itemCount: lista.length,
@@ -296,6 +313,7 @@ class _HeroCarruselState extends State<HeroCarrusel> {
               grande: widget.alto > 340,
               onReservar: () => widget.onReservar(lista[i]),
             ),
+          ),
           ),
         ),
         const SizedBox(height: 14),

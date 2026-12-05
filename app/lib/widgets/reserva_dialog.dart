@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api_service.dart';
@@ -226,21 +227,25 @@ class _ReservaDialogState extends State<_ReservaDialog> {
           TextFormField(
             controller: _nombreCtrl,
             decoration: const InputDecoration(labelText: 'Nombre completo'),
+            inputFormatters: [LengthLimitingTextInputFormatter(120)],
             validator: (v) => (v == null || v.trim().isEmpty) ? 'Requerido' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _telefonoCtrl,
+            // errorMaxLines: en el celular el aviso completo no cabe en una línea.
             decoration: const InputDecoration(
-                labelText: 'Teléfono (WhatsApp)', hintText: '+56 9 1234 5678'),
+                labelText: 'Teléfono (WhatsApp)', hintText: '+56 9 1234 5678', errorMaxLines: 3),
             keyboardType: TextInputType.phone,
+            inputFormatters: [LengthLimitingTextInputFormatter(30)],
             validator: (v) => (v == null || v.trim().length < 8) ? _msgContacto : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _emailCtrl,
-            decoration: const InputDecoration(labelText: 'Correo electrónico'),
+            decoration: const InputDecoration(labelText: 'Correo electrónico', errorMaxLines: 3),
             keyboardType: TextInputType.emailAddress,
+            inputFormatters: [LengthLimitingTextInputFormatter(120)],
             validator: (v) =>
                 (v == null || !_emailRegex.hasMatch(v.trim())) ? _msgContacto : null,
           ),

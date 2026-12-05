@@ -63,6 +63,36 @@ Future<Map<String, dynamic>?> _leerJsonBody(Request request) async {
   }
 }
 
+/// Revisa los campos de un producto creado o editado desde el panel (solo los
+/// que vienen en el cuerpo) contra los límites de la base de datos. Devuelve el
+/// mensaje de error o null si todo está bien.
+String? _errorCamposProducto(Map<String, dynamic> body) {
+  for (final (clave, etiqueta, max) in [
+    ('nombre', 'nombre', 180),
+    ('marca', 'marca', 80),
+    ('modelo', 'modelo', 100),
+    ('categoria', 'categoría', 100),
+    ('sku', 'código interno', 60),
+  ]) {
+    final v = body[clave]?.toString().trim();
+    if (v != null && v.length > max) {
+      return 'El campo $etiqueta es demasiado largo (máximo $max caracteres).';
+    }
+  }
+  for (final (clave, etiqueta, max) in [('stock', 'stock', 1000000), ('precio', 'precio', 1000000000)]) {
+    final v = body[clave];
+    if (v == null || (v is String && v.trim().isEmpty)) continue;
+    final n = v is num ? v : num.tryParse(v.toString().trim());
+    if (n == null || n != n.truncate()) return 'El $etiqueta debe ser un número entero.';
+    if (n < 0) return 'El $etiqueta no puede ser negativo.';
+    if (n > max) return 'El $etiqueta es demasiado alto.';
+  }
+  return null;
+}
+
+/// Corta un texto al largo máximo de su columna.
+String _recortarA(String s, int max) => s.length <= max ? s : s.substring(0, max);
+
 num _numDe(dynamic v, [num porDefecto = 0]) {
   if (v == null) return porDefecto;
   if (v is num) return v;
@@ -162,6 +192,10 @@ final limitadorRestablecer = LimitadorIntentos(maxIntentos: 10);
 final limitadorReservas = LimitadorIntentos(
     maxIntentos: int.tryParse(Platform.environment['RESERVAS_POR_HORA'] ?? '') ?? 5,
     bloqueo: const Duration(hours: 1));
+
+/// Por IP el tope es mayor: varios clientes pueden compartir la misma IP
+/// (la red de una faena o de un taller, o la IP compartida de un operador móvil).
+final limitadorReservasIp = LimitadorIntentos(maxIntentos: 20, bloqueo: const Duration(hours: 1));
 
 const _mensajeRecuperacion =
     'Si los datos corresponden a una cuenta activa, te enviamos un correo con '
@@ -1316,16 +1350,18 @@ void main(List<String> args) async {
     if (payload == null) return _errorResponse('JSON inválido');
     final productoId = _numDe(payload['producto_id']).toInt();
     final termino =
-        payload['nombre_producto']?.toString() ?? 'Producto agotado';
+        _recortarA(payload['nombre_producto']?.toString() ?? 'Producto agotado', 200);
 
     await db.conn.execute(
       Sql.named('''
         INSERT INTO metricas_demanda (tipo_evento, termino_buscado, producto_id)
-        VALUES ('INTERACCION_AGOTADO', @termino, @productoId)
+        -- Un id que no existe queda en NULL (sin error de llave foránea).
+        VALUES ('INTERACCION_AGOTADO', @termino,
+                (SELECT id FROM productos WHERE id = @productoId))
       '''),
       parameters: {
         'termino': termino,
-        'productoId': productoId > 0 ? productoId : null
+        'productoId': productoId > 0 ? productoId : 0
       },
     );
 
@@ -1352,20 +1388,24 @@ void main(List<String> args) async {
       return _errorResponse(
           'Por favor ingrese un canal de contacto válido para enviar su comprobante');
     }
+    // Largos máximos de las columnas: así un dato largo se rechaza con un
+    // mensaje claro en vez de un error interno de la base de datos.
+    final taller = body['cliente_rut_o_taller']?.toString().trim();
+    if (email.length > 120) return _errorResponse('El correo es demasiado largo (máximo 120 caracteres).');
+    if ((taller?.length ?? 0) > 100) return _errorResponse('El RUT o taller es demasiado largo (máximo 100 caracteres).');
 
     // Freno anti-abuso: cada reserva envía correos y avisos, así que se
-    // limita por IP y por correo del cliente.
+    // limita por IP y por correo del cliente. Solo cuentan las reservas
+    // creadas: un intento con error (p. ej. sin stock) no gasta el cupo.
     final ip = _ipDe(req) ?? 'desconocida';
     final claveCorreo = 'correo|${email.toLowerCase()}';
-    if (limitadorReservas.bloqueado('ip|$ip') || limitadorReservas.bloqueado(claveCorreo)) {
+    if (limitadorReservasIp.bloqueado('ip|$ip') || limitadorReservas.bloqueado(claveCorreo)) {
       await _auditar(_recortar(email), '/api/reservas', 'POST', 'BLOQUEADO_429', ip);
       return _jsonResponse({
         'error': 'Ya registraste varias reservas en poco tiempo. Espera un rato o '
             'escríbenos por WhatsApp para ayudarte.'
       }, status: 429);
     }
-    limitadorReservas.registrarFallo('ip|$ip');
-    limitadorReservas.registrarFallo(claveCorreo);
 
     // Soporta lista 'items' o un único 'repuestoId' enviado desde reserva_dialog.dart
     List<Map<String, dynamic>> items = [];
@@ -1398,8 +1438,9 @@ void main(List<String> args) async {
     final agrupados = <int, Map<String, dynamic>>{};
     for (final item in items) {
       final pid = _numDe(item['producto_id'] ?? item['repuestoId']).toInt();
-      final cant = _numDe(item['cantidad'], 1).toInt();
-      if (cant < 1 || cant > 999) {
+      final cantRaw = item['cantidad'];
+      final cant = _numDe(cantRaw, 1).toInt();
+      if ((cantRaw != null && num.tryParse(cantRaw.toString()) == null) || cant < 1 || cant > 999) {
         return _errorResponse('La cantidad debe ser entre 1 y 999');
       }
       final previo = agrupados[pid];
@@ -1429,7 +1470,7 @@ void main(List<String> args) async {
           'nombre': nombre,
           'telefono': telefono,
           'email': email,
-          'taller': body['cliente_rut_o_taller']?.toString(),
+          'taller': taller,
           'nota': nota,
         },
       );
@@ -1483,7 +1524,8 @@ void main(List<String> args) async {
             'reservaId': reservaId,
             'productoId': prodId,
             'cantidad': cant,
-            'vehiculo': item['vehiculo_referencia']?.toString() ?? nota,
+            // La columna admite 200 caracteres; la nota completa queda en la reserva.
+            'vehiculo': _recortarA(item['vehiculo_referencia']?.toString() ?? nota, 200),
           },
         );
       }
@@ -1506,6 +1548,9 @@ void main(List<String> args) async {
       };
     });
 
+    limitadorReservasIp.registrarFallo('ip|$ip');
+    limitadorReservas.registrarFallo(claveCorreo);
+
     // El PDF se genera en memoria una sola vez: se devuelve al cliente (descarga
     // automática, RF03) y se reutiliza como adjunto del correo (RF04).
     Uint8List? pdf;
@@ -1518,8 +1563,9 @@ void main(List<String> args) async {
     // Envío en segundo plano: no retrasa ni rompe la respuesta al cliente (RNF06).
     Notificador(db.env)
         .notificarReserva(result, lineasNotificacion, lineasCliente: lineasCliente, pdfListo: pdf)
-        .then((n) {
-      db.conn.execute(
+        .then((n) async {
+      // Se espera el UPDATE para que un fallo al guardarlo caiga en catchError.
+      await db.conn.execute(
         Sql.named(
             'UPDATE reservas SET notificado_whatsapp=@w, notificado_email=@e WHERE id=@id'),
         parameters: {
@@ -1795,6 +1841,8 @@ void main(List<String> args) async {
     final idNum = int.tryParse(id);
     final body = await _leerJsonBody(req);
     if (idNum == null || body == null) return _errorResponse('Datos inválidos');
+    final errorCampos = _errorCamposProducto(body);
+    if (errorCampos != null) return _errorResponse(errorCampos);
 
     final sets = <String>[];
     final params = <String, dynamic>{'id': idNum};
@@ -1838,7 +1886,7 @@ void main(List<String> args) async {
     final categoria = body['categoria']?.toString().trim();
     if (categoria != null && categoria.isNotEmpty) {
       final fila = await db.conn.execute(
-        Sql.named('SELECT id FROM categorias WHERE nombre ILIKE @n LIMIT 1'),
+        Sql.named('SELECT id FROM categorias WHERE lower(nombre) = lower(@n) LIMIT 1'),
         parameters: {'n': categoria},
       );
       final catId = fila.isNotEmpty
@@ -1869,6 +1917,8 @@ void main(List<String> args) async {
     if (nombre.isEmpty) {
       return _errorResponse('El nombre del producto es obligatorio');
     }
+    final errorCampos = _errorCamposProducto(body);
+    if (errorCampos != null) return _errorResponse(errorCampos);
 
     String texto(String clave, String porDefecto) {
       final v = body[clave]?.toString().trim() ?? '';
@@ -1886,7 +1936,7 @@ void main(List<String> args) async {
     // Asegurar que exista la categoría en PostgreSQL
     int? categoriaId;
     final catRow = await db.conn.execute(
-      Sql.named('SELECT id FROM categorias WHERE nombre ILIKE @nom LIMIT 1'),
+      Sql.named('SELECT id FROM categorias WHERE lower(nombre) = lower(@nom) LIMIT 1'),
       parameters: {'nom': categoriaNombre},
     );
     if (catRow.isNotEmpty) {
@@ -2309,6 +2359,7 @@ void main(List<String> args) async {
     if (!RegExp(r'^[A-Za-z0-9._-]{3,40}$').hasMatch(usuario)) {
       return _errorResponse('El usuario debe tener 3 a 40 caracteres (letras, números, punto, guion).');
     }
+    if (nombre.length > 100) return _errorResponse('El nombre es demasiado largo (máximo 100 caracteres).');
     final errorCorreo = await _validarCorreoUsuario(email);
     if (errorCorreo != null) return _errorResponse(errorCorreo);
     final errorClave = _validarClaveNueva(password);
@@ -2370,6 +2421,9 @@ void main(List<String> args) async {
     final sets = <String>[];
     final params = <String, dynamic>{'id': idNum};
     final nombre = body['nombre']?.toString().trim();
+    if (nombre != null && nombre.length > 100) {
+      return _errorResponse('El nombre es demasiado largo (máximo 100 caracteres).');
+    }
     if (nombre != null && nombre.isNotEmpty) {
       sets.add('nombre = @nombre');
       params['nombre'] = nombre;
@@ -2484,7 +2538,7 @@ void main(List<String> args) async {
       final cacheado = categoriasCache[clave];
       if (cacheado != null) return cacheado;
       final fila = await db.conn.execute(
-        Sql.named('SELECT id FROM categorias WHERE nombre ILIKE @n LIMIT 1'),
+        Sql.named('SELECT id FROM categorias WHERE lower(nombre) = lower(@n) LIMIT 1'),
         parameters: {'n': nom},
       );
       final id = fila.isNotEmpty

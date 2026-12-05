@@ -114,21 +114,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_refrescando || _cargandoCat) return;
     setState(() => _refrescando = true);
     try {
-      // Las tres consultas son independientes: van en paralelo (antes, una tras otra).
-      final estadoF = ApiService.instance.getEstadoInventario();
-      final rF = ApiService.instance.getRepuestosPagina(
-        buscar: _busqueda.trim(),
-        categoria: _categoria,
-        marca: _marca,
-        modelo: _modelo,
-        soloDisponibles: _soloDisponibles,
-        pagina: _pagina,
-        limite: _porPagina,
-      );
-      final poolF = ApiService.instance.getRepuestosPagina(limite: 200, soloDisponibles: true);
-      final estado = await estadoF;
-      final r = await rF;
-      final pool = await poolF;
+      // Las tres consultas son independientes: van en paralelo y se esperan
+      // juntas (.wait), así un fallo de cualquiera cae en el catch de abajo.
+      final (estado, r, pool) = await (
+        ApiService.instance.getEstadoInventario(),
+        ApiService.instance.getRepuestosPagina(
+          buscar: _busqueda.trim(),
+          categoria: _categoria,
+          marca: _marca,
+          modelo: _modelo,
+          soloDisponibles: _soloDisponibles,
+          pagina: _pagina,
+          limite: _porPagina,
+        ),
+        ApiService.instance.getRepuestosPagina(limite: 200, soloDisponibles: true),
+      ).wait;
       if (!mounted) return;
       setState(() {
         _estadoInv = estado;
@@ -182,10 +182,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _cargarFiltros() async {
     try {
-      final fF = ApiService.instance.getFiltrosCatalogo(marca: _marca);
-      final catsF = ApiService.instance.getCategorias();
-      final f = await fF;
-      final cats = await catsF;
+      // En paralelo y esperadas juntas (.wait): un fallo de cualquiera cae en el catch.
+      final (f, cats) = await (
+        ApiService.instance.getFiltrosCatalogo(marca: _marca),
+        ApiService.instance.getCategorias(),
+      ).wait;
       if (!mounted) return;
       setState(() {
         _marcas = f.marcas;

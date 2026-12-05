@@ -111,6 +111,16 @@ Future<bool> _rolExiste(int id) async {
   return r.isNotEmpty;
 }
 
+/// Quien tiene el permiso "usuarios" sin ser Superadministrador puede gestionar
+/// cuentas comunes, pero no superadministradores ni roles: así no puede darse
+/// a sí mismo (ni a otro) más permisos de los que le asignaron.
+bool _esSuperAdmin(Request req) =>
+    (req.context['adminSesion'] as Map<String, dynamic>?)?['esSuperAdmin'] == true;
+
+Response _soloSuperAdmin(String accion) => _errorResponse(
+    'Solo un Superadministrador puede $accion.',
+    status: 403);
+
 /// Comprueba los primeros bytes (firma) para no confiar solo en el Content-Type declarado.
 bool _firmaImagenValida(List<int> b, String ext) {
   bool empieza(List<int> f) => b.length >= f.length && List.generate(f.length, (i) => b[i] == f[i]).every((x) => x);
@@ -1353,6 +1363,23 @@ void main(List<String> args) async {
     if (items.length > 20 || nombre.length > 120 || telefono.length > 30 || nota.length > 500) {
       return _errorResponse('Los datos de la reserva exceden el tamaño permitido');
     }
+    // El mismo producto en varias líneas se suma en una sola: así el stock se
+    // valida (y luego se descuenta) sobre el total pedido y no línea por línea.
+    final agrupados = <int, Map<String, dynamic>>{};
+    for (final item in items) {
+      final pid = _numDe(item['producto_id'] ?? item['repuestoId']).toInt();
+      final cant = _numDe(item['cantidad'], 1).toInt();
+      if (cant < 1 || cant > 999) {
+        return _errorResponse('La cantidad debe ser entre 1 y 999');
+      }
+      final previo = agrupados[pid];
+      if (previo == null) {
+        agrupados[pid] = {...item, 'producto_id': pid, 'cantidad': cant};
+      } else {
+        previo['cantidad'] = (previo['cantidad'] as int) + cant;
+      }
+    }
+    items = agrupados.values.toList();
 
     // Restricción Cap. 5.1.2 del Informe:
     // "Una reserva web no descuenta inventario físico de forma automática. Queda Pendiente de confirmación".
@@ -1625,9 +1652,12 @@ void main(List<String> args) async {
           '''),
           parameters: {'rid': reservaId},
         );
+        // Stock vigente por producto: si una reserva antigua tiene el mismo
+        // producto en dos líneas, la segunda parte de lo que dejó la primera.
+        final stockActual = <int, int>{};
         for (final l in lineas) {
           final cant = l[1] as int;
-          final stock = l[3] as int;
+          final stock = stockActual[l[0] as int] ?? l[3] as int;
           if (retiene && stock < cant) {
             throw _ErrorNegocio(
                 'Stock insuficiente de "${l[2]}": quedan $stock y la reserva pide $cant. '
@@ -1635,6 +1665,7 @@ void main(List<String> args) async {
                 409);
           }
           final nuevo = retiene ? stock - cant : stock + cant;
+          stockActual[l[0] as int] = nuevo;
           await tx.execute(
             Sql.named('UPDATE productos SET stock_actual = @s WHERE id = @pid'),
             parameters: {'s': nuevo, 'pid': l[0]},
@@ -1647,12 +1678,19 @@ void main(List<String> args) async {
         Sql.named('''
           UPDATE reservas
           SET estado = @estado, stock_descontado = @ret, actualizado_en = CURRENT_TIMESTAMP,
-              archivada = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada ELSE FALSE END,
-              archivada_en = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada_en ELSE NULL END,
-              archivada_por = CASE WHEN @estado IN ('entregada', 'rechazada') THEN archivada_por ELSE NULL END
+              archivada = CASE WHEN @final THEN archivada ELSE FALSE END,
+              archivada_en = CASE WHEN @final THEN archivada_en ELSE NULL END,
+              archivada_por = CASE WHEN @final THEN archivada_por ELSE NULL END
           WHERE id = @rid
         '''),
-        parameters: {'estado': estado, 'ret': retiene, 'rid': reservaId},
+        // Booleano calculado aquí: usar @estado también en un IN mezcla tipos
+        // (varchar de la columna vs text) y PostgreSQL rechaza la consulta (42P08).
+        parameters: {
+          'estado': estado,
+          'ret': retiene,
+          'rid': reservaId,
+          'final': estado == 'entregada' || estado == 'rechazada',
+        },
       );
 
       // Entregada = venta concretada: alimenta Analítica (ventas, monto, categorías, gráfico).
@@ -2068,6 +2106,7 @@ void main(List<String> args) async {
   });
 
   router.post('/api/admin/roles', (Request req) async {
+    if (!_esSuperAdmin(req)) return _soloSuperAdmin('crear roles');
     final body = await _leerJsonBody(req);
     final nombre = body?['nombre']?.toString().trim() ?? '';
     final permisos = body?['permisos'];
@@ -2093,6 +2132,7 @@ void main(List<String> args) async {
   });
 
   router.put('/api/admin/roles/<id>', (Request req, String id) async {
+    if (!_esSuperAdmin(req)) return _soloSuperAdmin('modificar roles');
     final idNum = int.tryParse(id);
     final body = await _leerJsonBody(req);
     final nombre = body?['nombre']?.toString().trim() ?? '';
@@ -2117,6 +2157,7 @@ void main(List<String> args) async {
   });
 
   router.delete('/api/admin/roles/<id>', (Request req, String id) async {
+    if (!_esSuperAdmin(req)) return _soloSuperAdmin('eliminar roles');
     final idNum = int.tryParse(id);
     if (idNum == null) return _errorResponse('ID inválido');
     if (idNum == 1) {
@@ -2243,6 +2284,7 @@ void main(List<String> args) async {
     final errorClave = _validarClaveNueva(password);
     if (errorClave != null) return _errorResponse(errorClave);
     if (!await _rolExiste(rolId)) return _errorResponse('El rol seleccionado no existe');
+    if (rolId == 1 && !_esSuperAdmin(req)) return _soloSuperAdmin('crear superadministradores');
 
     final existe = await db.conn.execute(
       Sql.named('SELECT 1 FROM usuarios WHERE lower(usuario) = lower(@usr)'),
@@ -2286,11 +2328,14 @@ void main(List<String> args) async {
 
     final sesionActual = req.context['adminSesion'] as Map<String, dynamic>?;
     final fila = await db.conn.execute(
-      Sql.named('SELECT usuario FROM usuarios WHERE id = @id'),
+      Sql.named('SELECT usuario, rol FROM usuarios WHERE id = @id'),
       parameters: {'id': idNum},
     );
     if (fila.isEmpty) return _errorResponse('Usuario no encontrado', status: 404);
     final esPropio = fila.first[0] == sesionActual?['usuario'];
+    if (fila.first[1] == 'SUPERADMIN' && !_esSuperAdmin(req)) {
+      return _soloSuperAdmin('modificar a un superadministrador');
+    }
 
     final sets = <String>[];
     final params = <String, dynamic>{'id': idNum};
@@ -2309,7 +2354,8 @@ void main(List<String> args) async {
     if (body['rolId'] != null) {
       final rolId = _numDe(body['rolId']).toInt();
       if (!await _rolExiste(rolId)) return _errorResponse('El rol seleccionado no existe');
-      if (esPropio && rolId != 1) {
+      if (rolId == 1 && !_esSuperAdmin(req)) return _soloSuperAdmin('asignar el rol Superadministrador');
+      if (esPropio && fila.first[1] == 'SUPERADMIN' && rolId != 1) {
         return _errorResponse('No puedes quitarte el rol de Superadministrador a ti mismo');
       }
       sets.add('rol_id = @rolId');
@@ -2347,10 +2393,13 @@ void main(List<String> args) async {
     if (idNum == null) return _errorResponse('ID inválido');
     final sesion = req.context['adminSesion'] as Map<String, dynamic>?;
     final fila = await db.conn.execute(
-      Sql.named('SELECT usuario FROM usuarios WHERE id = @id'),
+      Sql.named('SELECT usuario, rol FROM usuarios WHERE id = @id'),
       parameters: {'id': idNum},
     );
     if (fila.isEmpty) return _errorResponse('Usuario no encontrado', status: 404);
+    if (fila.first[1] == 'SUPERADMIN' && !_esSuperAdmin(req)) {
+      return _soloSuperAdmin('eliminar a un superadministrador');
+    }
     if (fila.first[0] == sesion?['usuario']) {
       return _errorResponse('No puedes eliminar tu propio usuario');
     }

@@ -493,6 +493,9 @@ class _CintaCategoriasState extends State<CintaCategorias> {
   void _actualizar() {
     if (!_ctrl.hasClients || !mounted) return;
     final p = _ctrl.position;
+    // Si la cinta aún no se midió (p. ej. el catálogo quedó detrás del panel),
+    // maxScrollExtent no existe todavía y leerlo lanza un error.
+    if (!p.hasContentDimensions) return;
     final izq = p.pixels > 4;
     final der = p.pixels < p.maxScrollExtent - 4;
     if (izq != _izq || der != _der) {

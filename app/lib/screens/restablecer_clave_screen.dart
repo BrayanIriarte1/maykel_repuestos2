@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api_service.dart';
 import '../config.dart';
+import '../navegacion.dart';
 import '../widgets/admin_login_dialog.dart';
 
 /// Pantalla que abre el enlace del correo "Restablecer tu contraseña"
@@ -101,15 +102,13 @@ class _RestablecerClaveScreenState extends State<RestablecerClaveScreen> {
   }
 
   void _irAlInicio() {
-    Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
+    RutasApp.instancia.reemplazar(Pantalla.inicio);
   }
 
   Future<void> _iniciarSesion({bool recuperar = false}) async {
     final ok = await mostrarLoginAdmin(context, recuperar: recuperar);
     if (ok == true && mounted) {
-      final nav = Navigator.of(context);
-      nav.pushNamedAndRemoveUntil('/', (_) => false);
-      nav.pushNamed('/admin');
+      RutasApp.instancia.reemplazar(Pantalla.admin);
     }
   }
 

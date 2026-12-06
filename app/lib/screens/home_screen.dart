@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api_service.dart';
 import '../config.dart';
 import '../models.dart';
+import '../navegacion.dart';
 import '../utils/carrito.dart';
 import '../widgets/admin_login_dialog.dart';
 import '../widgets/carrusel_productos.dart';
@@ -18,7 +19,6 @@ import '../widgets/mapa_ubicacion.dart';
 import '../widgets/portada_extra.dart';
 import '../widgets/product_card.dart';
 import '../widgets/reserva_dialog.dart';
-import 'aviso_legal_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -779,7 +779,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (ok && mounted) {
       // Los avisos del cliente ("Agregado a tu reserva") no deben seguir en el panel.
       ScaffoldMessenger.of(context).clearSnackBars();
-      await Navigator.of(context).pushNamed('/admin');
+      await RutasApp.instancia.abrir(Pantalla.admin);
       _cargarProductos();
     }
   }
@@ -2352,8 +2352,7 @@ class _HomeScreenState extends State<HomeScreen> {
         enlace('WhatsApp +${c.contactoWhatsapp}', () => launchUrl(
             enlaceWhatsapp(), mode: LaunchMode.externalApplication)),
         enlace(c.contactoEmail, () => launchUrl(Uri.parse('mailto:${c.contactoEmail}'))),
-        enlace('Aviso legal', () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const AvisoLegalScreen()))),
+        enlace('Aviso legal', () => RutasApp.instancia.abrir(Pantalla.avisoLegal)),
         enlace('Acceso administrador', _abrirAdmin),
       ],
     );

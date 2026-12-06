@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api_service.dart';
 import 'config.dart';
-import 'screens/admin_screen.dart';
-import 'screens/home_screen.dart';
-import 'screens/restablecer_clave_screen.dart';
+import 'navegacion.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +20,8 @@ class MaykelRepuestosApp extends StatefulWidget {
 }
 
 class _MaykelRepuestosAppState extends State<MaykelRepuestosApp> {
-  final _navigatorKey = GlobalKey<NavigatorState>();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  final _proveedor = ProveedorRutas();
 
   @override
   void initState() {
@@ -34,62 +32,32 @@ class _MaykelRepuestosAppState extends State<MaykelRepuestosApp> {
   @override
   void dispose() {
     ApiService.instance.sesionCerrada.removeListener(_alCerrarSesion);
+    _proveedor.dispose();
     super.dispose();
   }
 
   /// El servidor rechazó la sesión (venció o el usuario fue desactivado).
   void _alCerrarSesion() {
-    _navigatorKey.currentState?.popUntil((r) => r.isFirst);
+    RutasApp.instancia.navigatorKey.currentState?.popUntil((r) => r.isFirst);
     _messengerKey.currentState?.showSnackBar(const SnackBar(
       content: Text('Tu sesión expiró. Inicia sesión nuevamente para continuar.'),
       duration: Duration(seconds: 5),
     ));
   }
 
-  /// Enlace del correo de recuperación: `/restablecer?t=<enlace>`. El nombre
-  /// de la ruta queda sin el enlace, para que no siga visible en la barra.
-  Route<dynamic>? _rutaRestablecer(String destino) {
-    if (!destino.startsWith('/restablecer')) return null;
-    final token = Uri.tryParse(destino)?.queryParameters['t'] ?? '';
-    return MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/restablecer'),
-      builder: (_) => RestablecerClaveScreen(token: token),
-    );
-  }
-
-  Route<dynamic> _ruta(String nombre) {
-    final admin = nombre == '/admin';
-    return MaterialPageRoute<void>(
-      settings: RouteSettings(name: nombre),
-      builder: (_) => admin ? const AdminScreen() : const HomeScreen(),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    // La dirección del navegador refleja dónde estás (#/aviso-legal, #/admin):
+    // las flechas atrás/adelante se mueven entre pantallas del sitio y
+    // recargar te deja en el mismo lugar si la sesión sigue activa.
+    return MaterialApp.router(
       title: 'Maykel Repuestos 2 | Repuestos automotrices en Calama',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      navigatorKey: _navigatorKey,
       scaffoldMessengerKey: _messengerKey,
-      // La dirección del navegador refleja dónde estás (#/admin), así que
-      // recargar la página te deja en el mismo lugar si la sesión sigue activa.
-      onGenerateInitialRoutes: (inicial) => [
-        _ruta('/'),
-        if (inicial.startsWith('/admin') && ApiService.instance.sesionAdminActiva)
-          _ruta('/admin'),
-        if (_rutaRestablecer(inicial) case final r?) r,
-      ],
-      onGenerateRoute: (settings) {
-        final destino = settings.name ?? '/';
-        final restablecer = _rutaRestablecer(destino);
-        if (restablecer != null) return restablecer;
-        if (destino.startsWith('/admin') && ApiService.instance.sesionAdminActiva) {
-          return _ruta('/admin');
-        }
-        return _ruta('/');
-      },
+      routerDelegate: RutasApp.instancia,
+      routeInformationParser: const LectorRutas(),
+      routeInformationProvider: _proveedor,
     );
   }
 }
